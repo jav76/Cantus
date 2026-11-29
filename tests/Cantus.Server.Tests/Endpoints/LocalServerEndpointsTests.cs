@@ -60,7 +60,7 @@ public sealed class LocalServerEndpointsTests : IClassFixture<WebApplicationFact
         HttpResponseMessage response = await SendShutdownAsync(client, CONTROL_TOKEN);
 
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        stopping.IsCancellationRequested.Should().BeTrue();
+        stopping.WaitHandle.WaitOne(TimeSpan.FromSeconds(10)).Should().BeTrue();
     }
 
     private WebApplicationFactory<Program> CreateLocalServerFactory() =>

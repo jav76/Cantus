@@ -40,7 +40,12 @@ public static class LocalServerEndpoints
                 }
 
                 loggerFactory.CreateLogger(nameof(LocalServerEndpoints)).LogInformation("Stopping at the desktop app's request.");
-                lifetime.StopApplication();
+                // Stopping disposes the host, so wait until this response has been sent.
+                context.Response.OnCompleted(() =>
+                {
+                    lifetime.StopApplication();
+                    return Task.CompletedTask;
+                });
 
                 return Results.Accepted();
             })
