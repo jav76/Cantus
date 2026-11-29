@@ -151,6 +151,43 @@ public sealed class CredentialResolverTests : IDisposable
         caller.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(DISPLAY_COOKIE)]
+    [InlineData(SESSION_COOKIE)]
+    public void PresentsCredential_WithACredentialCookie_IsTrue(string cookie)
+    {
+        _store.CreateCredentialResolver().PresentsCredential(WithCookie(cookie, "any-token")).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("display_token")]
+    [InlineData("access_token")]
+    [InlineData("token")]
+    [InlineData("session_id")]
+    public void PresentsCredential_WithACredentialQueryParameter_IsTrue(string parameter)
+    {
+        _store.CreateCredentialResolver().PresentsCredential(WithQuery(parameter, "any-token")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void PresentsCredential_WithAnAuthorizationHeader_IsTrue()
+    {
+        DefaultHttpContext httpContext = new();
+        httpContext.Request.Headers.Authorization = "Bearer any-token";
+
+        _store.CreateCredentialResolver().PresentsCredential(httpContext).Should().BeTrue();
+    }
+
+    [Fact]
+    public void PresentsCredential_WithoutACredential_IsFalse()
+    {
+        CredentialResolver resolver = _store.CreateCredentialResolver();
+
+        resolver.PresentsCredential(new DefaultHttpContext()).Should().BeFalse();
+        resolver.PresentsCredential(WithQuery("unrelated", "value")).Should().BeFalse();
+        resolver.PresentsCredential(null).Should().BeFalse();
+    }
+
     private Task<CallerCredential?> Resolve(HttpContext httpContext)
     {
         return _store.CreateCredentialResolver().ResolveAsync(httpContext);

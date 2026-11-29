@@ -67,7 +67,9 @@ public static class PlaybackGroups
 
         public Task ReceiveDisplayRevoked(string displayId) => NotForViewers();
 
+        public Task ReceiveCredentialRejected() => NotForViewers();
+
         private static Task NotForViewers() =>
-            Task.FromException(new NotSupportedException("Display pairing events target single connections."));
+            Task.FromException(new NotSupportedException("Credential events target single connections."));
     }
 }

@@ -97,33 +97,36 @@ public sealed class LyricsViewModelDisplayTests
     }
 
     [Fact]
-    public void EmptySessionListEvents_WhileADisplay_AreTreatedAsARejectedToken()
+    public void CredentialRejectedEvent_WhileADisplay_DiscardsTheToken()
     {
         // Arrange
-        (Mock<ISignalRPlaybackClient> client, LyricsViewModel vm, _) = CreateViewModel(paired: true);
+        (Mock<ISignalRPlaybackClient> client, LyricsViewModel vm, InMemorySettingsStore store) =
+            CreateViewModel(paired: true);
 
-        // Act
-        RaiseEmptySessions(client, DisplayPairingViewModel.MAX_TOKEN_REJECTIONS);
+        // Act: the server sends the rejection, then its empty Session list.
+        client.Raise(c => c.CredentialRejected += null);
+        RaiseEmptySessions(client, 1);
 
         // Assert
         vm.Pairing.IsDisplay.Should().BeFalse();
         vm.Pairing.StatusMessage.Should().Be(DisplayPairingViewModel.REJECTED_MESSAGE);
         vm.Session.IsAuthorized.Should().BeFalse();
+        new DisplayCredentialStore(store).Load().Should().BeNull();
     }
 
     [Fact]
-    public void DiagnosticsEvent_ForAnAcceptedDisplay_ResetsTheRejectionCount()
+    public void EmptySessionListEvents_WithoutARejection_KeepTheDisplay()
     {
         // Arrange
-        (Mock<ISignalRPlaybackClient> client, LyricsViewModel vm, _) = CreateViewModel(paired: true);
-        RaiseEmptySessions(client, DisplayPairingViewModel.MAX_TOKEN_REJECTIONS - 1);
+        (Mock<ISignalRPlaybackClient> client, LyricsViewModel vm, InMemorySettingsStore store) =
+            CreateViewModel(paired: true);
 
         // Act
-        client.Raise(c => c.DiagnosticsReceived += null, new DiagnosticsPayload { AuthorizedSessions = 1 });
-        RaiseEmptySessions(client, 1);
+        RaiseEmptySessions(client, 5);
 
         // Assert
         vm.Pairing.IsDisplay.Should().BeTrue();
+        new DisplayCredentialStore(store).Load()!.Token.Should().Be(TOKEN);
     }
 
     [Fact]

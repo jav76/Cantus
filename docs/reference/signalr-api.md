@@ -37,6 +37,8 @@ A connection holds a Session or a [Display token](rest-api.md#display-token). A 
 
 Every playback broadcast goes to both groups. Displays get the same payloads with `activeUserId` set to `null`, because the owner's Session id is itself a credential. A Display connection counts as a viewer of its owner for [adaptive polling](../architecture/adaptive-polling.md).
 
+A connection that presents a credential matching no Session or Display connects as anonymous, and gets [`ReceiveCredentialRejected`](#receivecredentialrejected) before its empty `ReceiveSessions`. When the server fails to check the credential (a database error, say), it sends only the empty list, so the client should keep its credential and retry.
+
 Because the credential is resolved only at connect, the server tracks each Display's open connections. [Revoking a Display](rest-api.md#delete-apidisplaysdisplayid), or ending its owner's Session through [logout](rest-api.md#post-apiauthlogout) or [Session revoke](rest-api.md#delete-apiauthsessionsuserid), sends `ReceiveDisplayRevoked` to them and then closes them. A connection whose token was validated just before a revocation (up to 60 seconds) is closed as soon as it finishes connecting.
 
 ---
@@ -279,6 +281,9 @@ Sent only to the connection that requested a pairing, once an owner approves its
 
 ### `ReceiveDisplayRevoked`
 Sent to each open connection of a Display right before the server closes it, because the owner revoked it or ended their Session. The payload is the Display id (`string`). The token no longer works, so the client should discard it and offer to pair again instead of reconnecting with it.
+
+### `ReceiveCredentialRejected`
+Sent to a new connection, right before its empty `ReceiveSessions`, when the credential it presented matches no Session or Display: the token was never issued, or its Display was revoked. It has no payload. The credential will not work again, so the client should discard it. A Display client should offer to pair again. Not sent to an anonymous connection or when checking the credential failed.
 
 ### `ReceiveDisplaysChanged`
 Sent to the owner's Session connections (`user_{sessionId}`) when their Display list changes: a code is approved, a Display is renamed or revoked, or a Display connects (which can move its last-seen time). It has no payload; fetch [`GET /api/displays`](rest-api.md#get-apidisplays) again. Never sent to a Display connection or to another owner. A Display's REST calls can also move its last-seen time without this event.

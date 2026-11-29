@@ -22,7 +22,12 @@ public interface ICredentialResolver
 {
     /// <summary>
     /// Resolves the request's credential to a caller. A valid Session wins over a Display
-    /// token when both are present. Returns null for anonymous or unknown credentials.
+    /// token when both are present. Returns null for anonymous or unknown credentials, and
+    /// throws when a lookup fails, so a null result for a request that
+    /// <see cref="PresentsCredential"/> means the credential matches no Session or Display.
     /// </summary>
     Task<CallerCredential?> ResolveAsync(HttpContext? httpContext, CancellationToken cancellationToken = default);
+
+    /// <summary>Whether the request carries any credential in a slot <see cref="ResolveAsync"/> reads.</summary>
+    bool PresentsCredential(HttpContext? httpContext);
 }

@@ -30,9 +30,6 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
     public const string WAITING_FOR_SERVER_TEXT = "Connecting to the Cantus server...";
     public const string REQUESTING_CODE_TEXT = "Getting a pairing code...";
 
-    /// <summary>Empty Session lists in a row before a stored Display token is discarded.</summary>
-    public const int MAX_TOKEN_REJECTIONS = 3;
-
     private const string CONNECTED_STATE = "Connected";
     private const int CODE_GROUP_MIN_LENGTH = 6;
     private const char CODE_GROUP_SEPARATOR = '-';
@@ -42,7 +39,7 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
     private static readonly TimeSpan RATE_LIMITED_RETRY_DELAY = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan MIN_CODE_LIFETIME = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan MAX_CODE_LIFETIME = TimeSpan.FromHours(1);
-    private static readonly TimeSpan TOKEN_REJECTED_RETRY_DELAY = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan CREDENTIAL_CHECK_RETRY_DELAY = TimeSpan.FromSeconds(15);
 
     private readonly ISignalRPlaybackClient _client;
     private readonly IDisplayPairingApi _api;
@@ -62,7 +59,6 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
     private long _codeDeadlineTimestamp;
     private ITimer? _timer;
     private int _requestGeneration;
-    private int _tokenRejections;
 
     public DisplayPairingViewModel(
         ISignalRPlaybackClient client,
@@ -249,7 +245,6 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
         _credentials.Save(new DisplayCredential(pairing.DisplayId, pairing.Name, pairing.Token));
         _displayId = pairing.DisplayId;
         _displayName = pairing.Name;
-        _tokenRejections = 0;
         ClearCode();
         SetNotice(null);
         SetError(null);
@@ -276,16 +271,28 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Takes the server's Session list. A Display connection never receives one, so a
-    /// list arriving while this client holds a Display token means the token was not
-    /// accepted. A non-empty list means an owner Session on this device took precedence,
-    /// so the Display token is dropped quietly.
+    /// Takes the server's rejection of this connection's credential. It names the Display
+    /// token only when no Session token was presented ahead of it.
+    /// </summary>
+    public void ApplyCredentialRejected()
+    {
+        if (!IsDisplay || !string.IsNullOrWhiteSpace(_client.SessionToken))
+        {
+            return;
+        }
+
+        EndDisplay(REJECTED_MESSAGE);
+    }
+
+    /// <summary>
+    /// Takes the server's Session list. A Display connection never receives one. A non-empty
+    /// list means an owner Session on this device took precedence, so the Display token is
+    /// dropped quietly.
     /// </summary>
     /// <remarks>
-    /// An empty list is also what the server sends when it fails to check a credential
-    /// (a database error during a restart, say). The token does not expire, so it is kept
-    /// and retried, and discarded only after <see cref="MAX_TOKEN_REJECTIONS"/> empty lists
-    /// with no accepted connection between them.
+    /// An empty list without <see cref="ApplyCredentialRejected"/> before it means the server
+    /// failed to check the token (a database error during a restart, say), so the token is
+    /// kept and retried.
     /// </remarks>
     public void ApplySessions(IReadOnlyList<AuthorizedSessionPayload>? sessions)
     {
@@ -296,7 +303,7 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
 
         if (sessions is null || sessions.Count == 0)
         {
-            ApplyTokenRejection();
+            ScheduleCredentialRetry();
             return;
         }
 
@@ -309,7 +316,7 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// Takes the server's diagnostics. A Display connection the server accepted gets them
-    /// with an authorized count, which ends a run of rejections.
+    /// with an authorized count, which makes a pending retry unnecessary.
     /// </summary>
     public void ApplyDiagnostics(DiagnosticsPayload? diagnostics)
     {
@@ -318,7 +325,6 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
             return;
         }
 
-        _tokenRejections = 0;
         StopTimer();
     }
 
@@ -346,16 +352,9 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
         return $"{baseUrl}/?{PAIR_QUERY_PARAMETER}={Uri.EscapeDataString(code)}";
     }
 
-    private void ApplyTokenRejection()
+    private void ScheduleCredentialRetry()
     {
-        _tokenRejections++;
-        if (_tokenRejections >= MAX_TOKEN_REJECTIONS)
-        {
-            EndDisplay(REJECTED_MESSAGE);
-            return;
-        }
-
-        StartTimer(TOKEN_REJECTED_RETRY_DELAY * _tokenRejections, Timeout.InfiniteTimeSpan, () =>
+        StartTimer(CREDENTIAL_CHECK_RETRY_DELAY, Timeout.InfiniteTimeSpan, () =>
         {
             if (IsDisplay)
             {
@@ -367,7 +366,6 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
     private void EndDisplay(string message)
     {
         StopTimer();
-        _tokenRejections = 0;
         ForgetCredential();
         SetNotice(message);
         SetError(null);

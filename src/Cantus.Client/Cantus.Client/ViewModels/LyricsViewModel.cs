@@ -631,6 +631,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         _client.DiagnosticsReceived += diag => RunOnUIThread(() => OnDiagnosticsReceived(diag));
         _client.DisplayPaired += pairing => RunOnUIThread(() => _pairing.ApplyDisplayPaired(pairing));
         _client.DisplayRevoked += displayId => RunOnUIThread(() => _pairing.ApplyDisplayRevoked(displayId));
+        _client.CredentialRejected += () => RunOnUIThread(_pairing.ApplyCredentialRejected);
         _client.DisplaysChanged += () => RunOnUIThread(() => _ = _session.Displays.RefreshAsync());
 
         _ticker = new DispatcherTimer

@@ -20,6 +20,12 @@ public interface IPlaybackClient
     Task ReceiveDisplayRevoked(string displayId);
 
     /// <summary>
+    /// Tells a new connection that the credential it presented matches no Session or Display,
+    /// so the client can discard it. Never sent when the server failed to check the credential.
+    /// </summary>
+    Task ReceiveCredentialRejected();
+
+    /// <summary>
     /// Tells an owner's Session connections that their Display list changed: a Display was
     /// paired, renamed, revoked or connected. Carries no payload; the owner fetches the list.
     /// </summary>

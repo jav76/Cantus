@@ -54,6 +54,13 @@ public sealed class CredentialResolver : ICredentialResolver
         return null;
     }
 
+    public bool PresentsCredential(HttpContext? httpContext)
+    {
+        return httpContext is not null
+            && (!string.IsNullOrWhiteSpace(_tokenResolver.ResolveDisplayToken(httpContext))
+                || (_tokenResolver.ResolveSharedTokens(httpContext)?.Count ?? 0) > 0);
+    }
+
     private IEnumerable<string> GetDisplayCandidates(HttpContext httpContext, string? sessionCandidate)
     {
         List<string?> candidates = new() { _tokenResolver.ResolveDisplayToken(httpContext), sessionCandidate };

@@ -50,13 +50,16 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
     public override async Task OnConnectedAsync()
     {
         CallerCredential? caller = null;
+        HttpContext? httpContext = Context.GetHttpContext();
+        bool credentialCheckFailed = false;
 
         try
         {
-            caller = await _credentialResolver.ResolveAsync(Context.GetHttpContext());
+            caller = await _credentialResolver.ResolveAsync(httpContext);
         }
         catch (Exception ex)
         {
+            credentialCheckFailed = true;
             _logger.LogWarning(ex, "Failed to resolve credential for connection {ConnectionId}", Context.ConnectionId);
         }
 
@@ -131,7 +134,16 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
             }
             else
             {
-                // Unauthenticated client
+                // A failed check leaves the credential unknown, so only the empty list goes out
+                // and the client keeps its credential to retry.
+                if (!credentialCheckFailed && _credentialResolver.PresentsCredential(httpContext))
+                {
+                    _logger.LogInformation(
+                        "Rejected unknown credential on connection {ConnectionId}",
+                        Context.ConnectionId);
+                    await Clients.Caller.ReceiveCredentialRejected();
+                }
+
                 await Clients.Caller.ReceiveSessions(new List<AuthorizedSessionDto>());
                 await Clients.Caller.ReceiveDiagnostics(new DiagnosticsDto
                 {

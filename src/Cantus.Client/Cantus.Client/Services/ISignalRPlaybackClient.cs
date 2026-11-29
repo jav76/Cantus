@@ -39,6 +39,9 @@ public interface ISignalRPlaybackClient : IAsyncDisposable
     event Action<DisplayPairedPayload>? DisplayPaired;
     event Action<string>? DisplayRevoked;
 
+    /// <summary>The server matched the credential this connection presented to no Session or Display.</summary>
+    event Action? CredentialRejected;
+
     /// <summary>The owner's Display list changed on the server; fetch it again.</summary>
     event Action? DisplaysChanged;
 

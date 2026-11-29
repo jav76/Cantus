@@ -155,6 +155,27 @@ public sealed class PlaybackHubTests
     }
 
     [Fact]
+    public async Task OnConnectedAsync_WhenTheCredentialCheckFails_SendsAnEmptyListWithoutRejecting()
+    {
+        FeatureCollection featureCollection = new();
+        featureCollection.Set<IHttpContextFeature>(new HttpContextFeature { HttpContext = new DefaultHttpContext() });
+        _mockContext.Setup(c => c.Features).Returns(featureCollection);
+        _mockSessionResolver.Setup(s => s.ResolveSessionId(It.IsAny<HttpContext>())).Returns("display-token");
+        _mockSessionResolver.Setup(s => s.ResolveSharedTokens(It.IsAny<HttpContext>())).Returns(["display-token"]);
+        _mockAuthService
+            .Setup(a => a.GetSessionByIdAsync("display-token", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database unavailable"));
+
+        await _hub.OnConnectedAsync();
+
+        _mockRegistry.Verify(r => r.RegisterConnection("test-conn-id", null), Times.Once);
+        _mockCaller.Verify(c => c.ReceiveCredentialRejected(), Times.Never);
+        _mockCaller.Verify(
+            c => c.ReceiveSessions(It.Is<IReadOnlyList<AuthorizedSessionDto>>(l => l.Count == 0)),
+            Times.Once);
+    }
+
+    [Fact]
     public async Task OnConnectedAsync_WhenNoCookieButSessionExists_KeepsConnectionUnauthenticated()
     {
         FeatureCollection featureCollection = new();
