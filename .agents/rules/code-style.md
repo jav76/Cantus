@@ -24,7 +24,9 @@ Adhere to the following conventions when authoring, modifying, or refactoring C#
 
 ---
 
-## 2. Namespaces & `using` Directives
+## 2. Files, Namespaces & `using` Directives
+- **One Type per File**: Give each class, interface, record, struct and enum its own file named after the type (`LocalServerManager.cs`, `ILocalServer.cs`). Never declare an interface in its implementation's file.
+- **Small Companion Types**: A type may share a file only when it is extremely simple and strictly tied to the file's main type, such as a result enum or record that only that interface's members return or take (`LocalServerStartResult` in `ILocalServer.cs`). Anything with its own behavior, or used elsewhere, gets its own file.
 - **File-Scoped Namespaces**: Always use file-scoped namespace declarations (`namespace Cantus.Core;`) to save horizontal indentation.
 - **`using` Directive Placement & Ordering**: Place `using` directives outside the namespace at the top of the file. Sort `System` and `System.*` directives first, followed alphabetically by other namespaces. Remove unused directives.
 - **Global Usings**: Confine global usings to dedicated files (e.g., `GlobalUsings.cs`) for ubiquitous namespaces only.

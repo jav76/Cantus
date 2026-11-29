@@ -132,6 +132,8 @@ public sealed class CoverArtBackfillTests : IDisposable
             _backfill.Request(track);
             return _coverArt.Calls.Count >= 2;
         });
+
+        _coverArt.Calls.Should().HaveCountGreaterThanOrEqualTo(2);
     }
 
     [Fact]

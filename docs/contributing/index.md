@@ -216,7 +216,15 @@ Always use file-scoped namespace declarations:
 namespace Cantus.Core.Models;
 ```
 
-### 4. Allman Bracing Style
+### 4. One Type per File
+Give each class, interface, record, struct and enum its own file, named after the type. Interfaces go in `IName.cs`, never in their implementation's file:
+```
+Services/ILocalServer.cs        // interface ILocalServer (+ enum LocalServerStartResult)
+Services/LocalServerManager.cs  // class LocalServerManager : ILocalServer
+```
+A type may share a file only when it is extremely simple and strictly tied to the file's main type, such as a result enum or record that only that interface uses. Anything with its own behavior, or used elsewhere, gets its own file.
+
+### 5. Allman Bracing Style
 Place opening braces `{` on their own line:
 ```csharp
 public void UpdateProgress(long progressMs)
@@ -228,7 +236,7 @@ public void UpdateProgress(long progressMs)
 }
 ```
 
-### 5. Structured Logging
+### 6. Structured Logging
 Never use string interpolation inside `ILogger` calls. Use semantic message templates:
 ```csharp
 // Correct
@@ -238,7 +246,7 @@ _logger.LogInformation("Display {DisplayId} paired to connection {ConnectionId}"
 _logger.LogInformation($"Display {displayId} paired to connection {connectionId}");
 ```
 
-### 6. Code Formatting
+### 7. Code Formatting
 Format your code before committing using `dotnet format`:
 ```bash
 dotnet format Cantus.slnx

@@ -3,16 +3,6 @@ using System.IO;
 
 namespace Cantus.Client.Services;
 
-public interface ILocalServerStateStore
-{
-    /// <summary>The control token of the server this app last started, or null when it started none.</summary>
-    string? ReadControlToken();
-
-    void SaveControlToken(string controlToken);
-
-    void Clear();
-}
-
 /// <summary>Keeps the control token in the server's data folder, readable by this OS user only where the OS allows.</summary>
 public sealed class LocalServerStateStore : ILocalServerStateStore
 {
