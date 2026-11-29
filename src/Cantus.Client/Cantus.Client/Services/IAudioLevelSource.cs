@@ -32,26 +32,3 @@ public interface IAudioLevelSource : IDisposable
     /// <summary>Fills levels 0..1 per band. Returns false when no new audio arrived since the last read.</summary>
     bool TryReadBands(Span<float> bands);
 }
-
-/// <summary>The live sources this platform offers.</summary>
-public interface IAudioLevelSourceProvider
-{
-    /// <summary>Always starts with <see cref="VuMeterSource.None"/>.</summary>
-    IReadOnlyList<VuMeterSource> AvailableSources { get; }
-
-    /// <summary>The source to use before the user picks one.</summary>
-    VuMeterSource DefaultSource { get; }
-
-    IAudioLevelSource? Create(VuMeterSource source);
-}
-
-public sealed class NoAudioLevelSourceProvider : IAudioLevelSourceProvider
-{
-    public static NoAudioLevelSourceProvider Instance { get; } = new();
-
-    public IReadOnlyList<VuMeterSource> AvailableSources { get; } = [VuMeterSource.None];
-
-    public VuMeterSource DefaultSource => VuMeterSource.None;
-
-    public IAudioLevelSource? Create(VuMeterSource source) => null;
-}

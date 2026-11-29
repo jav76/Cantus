@@ -5,12 +5,6 @@ using System.Threading.Tasks;
 
 namespace Cantus.Client.Services;
 
-public interface IServerProbe
-{
-    /// <summary>Whether a Cantus server answers its health check at the base URL. Never throws for an unreachable server.</summary>
-    Task<bool> IsReachableAsync(string baseUrl, CancellationToken cancellationToken = default);
-}
-
 /// <summary>Checks a server address with <c>GET /api/health</c>.</summary>
 public sealed class ServerProbe : IServerProbe
 {
