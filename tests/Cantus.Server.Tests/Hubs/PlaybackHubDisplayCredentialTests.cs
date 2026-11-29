@@ -282,6 +282,60 @@ public sealed class PlaybackHubDisplayCredentialTests : IDisposable
     }
 
     [Fact]
+    public async Task OnConnectedAsync_WithRevokedDisplayToken_SendsCredentialRejected()
+    {
+        UserSessionEntity owner = await _store.SeedSessionAsync("Owner");
+        CreatedDisplay display = await _store.CreateDisplayService().CreateAsync(owner.Id, "TV");
+        await _store.CreateDisplayService().RevokeAsync(owner.Id, display.Display.Id);
+
+        await CreateHub(WithCookie(DISPLAY_COOKIE, display.Token)).OnConnectedAsync();
+
+        _mockCaller.Verify(c => c.ReceiveCredentialRejected(), Times.Once);
+        _mockCaller.Verify(
+            c => c.ReceiveSessions(It.Is<IReadOnlyList<AuthorizedSessionDto>>(l => l.Count == 0)),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData(DISPLAY_COOKIE)]
+    [InlineData(SESSION_COOKIE)]
+    public async Task OnConnectedAsync_WithUnknownToken_SendsCredentialRejected(string cookie)
+    {
+        await CreateHub(WithCookie(cookie, "never-issued")).OnConnectedAsync();
+
+        _mockCaller.Verify(c => c.ReceiveCredentialRejected(), Times.Once);
+    }
+
+    [Fact]
+    public async Task OnConnectedAsync_WithUnknownTokenInAccessTokenQuery_SendsCredentialRejected()
+    {
+        DefaultHttpContext httpContext = new();
+        httpContext.Request.QueryString = QueryString.Create("access_token", "never-issued");
+
+        await CreateHub(httpContext).OnConnectedAsync();
+
+        _mockCaller.Verify(c => c.ReceiveCredentialRejected(), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(CredentialKind.Session)]
+    [InlineData(CredentialKind.Display)]
+    public async Task OnConnectedAsync_WithAcceptedCredential_DoesNotSendCredentialRejected(CredentialKind kind)
+    {
+        await ConnectAsync(kind);
+
+        _mockCaller.Verify(c => c.ReceiveCredentialRejected(), Times.Never);
+    }
+
+    [Fact]
+    public async Task OnConnectedAsync_WithoutACredential_DoesNotSendCredentialRejected()
+    {
+        await CreateHub(new DefaultHttpContext()).OnConnectedAsync();
+
+        _mockCaller.Verify(c => c.ReceiveCredentialRejected(), Times.Never);
+    }
+
+    [Fact]
     public async Task SyncClock_FromDisplayConnection_ReturnsServerTimestamps()
     {
         PlaybackHub hub = await ConnectAsync(CredentialKind.Display);

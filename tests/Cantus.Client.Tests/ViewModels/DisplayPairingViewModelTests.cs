@@ -415,7 +415,27 @@ public sealed class DisplayPairingViewModelTests
     }
 
     [Fact]
-    public void EmptySessionList_RepeatedWhileADisplay_MeansTheTokenWasRejected()
+    public void EmptySessionList_RepeatedWhileADisplay_NeverDiscardsTheToken()
+    {
+        // Arrange
+        PairingFixture fixture = PairedFixture();
+
+        // Act: a long outage sends one empty list per retried connection.
+        for (int i = 0; i < 10; i++)
+        {
+            fixture.Pairing.ApplySessions(new List<AuthorizedSessionPayload>());
+            fixture.Time.Advance(TimeSpan.FromSeconds(15));
+        }
+
+        // Assert
+        fixture.Pairing.IsDisplay.Should().BeTrue();
+        new DisplayCredentialStore(fixture.Store).Load()!.Token.Should().Be(TOKEN);
+        fixture.Client.Verify(c => c.ReconnectWithDisplayTokenAsync(TOKEN), Times.Exactly(10));
+        fixture.Client.Verify(c => c.ReconnectWithDisplayTokenAsync(null), Times.Never);
+    }
+
+    [Fact]
+    public void CredentialRejected_WhileADisplay_DiscardsTheTokenAtOnce()
     {
         // Arrange
         PairingFixture fixture = PairedFixture();
@@ -423,17 +443,27 @@ public sealed class DisplayPairingViewModelTests
         fixture.Pairing.DisplayEnded += () => endedCount++;
 
         // Act
-        RejectToken(fixture.Pairing, DisplayPairingViewModel.MAX_TOKEN_REJECTIONS);
+        fixture.Pairing.ApplyCredentialRejected();
 
         // Assert
         fixture.Pairing.IsDisplay.Should().BeFalse();
         fixture.Pairing.IsPairingScreenOpen.Should().BeTrue();
         fixture.Pairing.StatusMessage.Should().Be(DisplayPairingViewModel.REJECTED_MESSAGE);
         new DisplayCredentialStore(fixture.Store).Load().Should().BeNull();
+        fixture.Client.Object.DisplayToken.Should().BeNull();
         fixture.Client.Verify(c => c.ReconnectWithDisplayTokenAsync(null), Times.Once);
         endedCount.Should().Be(1);
+    }
 
-        // Act: no pending retry reconnects with the discarded token.
+    [Fact]
+    public void CredentialRejected_AfterARetryWasScheduled_CancelsTheRetry()
+    {
+        // Arrange
+        PairingFixture fixture = PairedFixture();
+        fixture.Pairing.ApplySessions(new List<AuthorizedSessionPayload>());
+
+        // Act
+        fixture.Pairing.ApplyCredentialRejected();
         fixture.Time.Advance(TimeSpan.FromMinutes(5));
 
         // Assert
@@ -441,15 +471,14 @@ public sealed class DisplayPairingViewModelTests
     }
 
     [Fact]
-    public void AcceptedConnection_BetweenEmptySessionLists_StartsTheCountAgain()
+    public void CredentialRejected_WhileASessionTokenIsPresented_KeepsTheDisplayToken()
     {
-        // Arrange
+        // Arrange: a held Session token wins the credential order, so it was the one rejected.
         PairingFixture fixture = PairedFixture();
-        RejectToken(fixture.Pairing, DisplayPairingViewModel.MAX_TOKEN_REJECTIONS - 1);
+        fixture.Client.SetupGet(c => c.SessionToken).Returns("stale-session");
 
         // Act
-        fixture.Pairing.ApplyDiagnostics(new DiagnosticsPayload { AuthorizedSessions = 1 });
-        RejectToken(fixture.Pairing, 1);
+        fixture.Pairing.ApplyCredentialRejected();
 
         // Assert
         fixture.Pairing.IsDisplay.Should().BeTrue();
@@ -457,19 +486,18 @@ public sealed class DisplayPairingViewModelTests
     }
 
     [Fact]
-    public void UnauthorizedDiagnostics_DoNotCountAsAnAcceptedConnection()
+    public void CredentialRejected_WhenNotADisplay_ChangesNothing()
     {
         // Arrange
-        PairingFixture fixture = PairedFixture();
-        RejectToken(fixture.Pairing, DisplayPairingViewModel.MAX_TOKEN_REJECTIONS - 1);
+        PairingFixture fixture = new();
 
         // Act
-        fixture.Pairing.ApplyDiagnostics(new DiagnosticsPayload { AuthorizedSessions = 0 });
-        RejectToken(fixture.Pairing, 1);
+        fixture.Pairing.ApplyCredentialRejected();
 
         // Assert
-        fixture.Pairing.IsDisplay.Should().BeFalse();
-        fixture.Pairing.StatusMessage.Should().Be(DisplayPairingViewModel.REJECTED_MESSAGE);
+        fixture.Pairing.State.Should().Be(DisplayPairingState.Unpaired);
+        fixture.Pairing.StatusMessage.Should().BeEmpty();
+        fixture.Client.Verify(c => c.ReconnectWithDisplayTokenAsync(It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -477,7 +505,7 @@ public sealed class DisplayPairingViewModelTests
     {
         // Arrange
         PairingFixture fixture = PairedFixture();
-        RejectToken(fixture.Pairing, 1);
+        fixture.Pairing.ApplySessions(new List<AuthorizedSessionPayload>());
 
         // Act: an automatic reconnect got through before the retry was due.
         fixture.Pairing.ApplyDiagnostics(new DiagnosticsPayload { AuthorizedSessions = 1 });
@@ -563,14 +591,6 @@ public sealed class DisplayPairingViewModelTests
         pairing.DisplayInfoVisibility.Should().Be(Visibility.Visible);
         pairing.PairingScreenVisibility.Should().Be(Visibility.Collapsed);
         pairing.MainContentVisibility.Should().Be(Visibility.Visible);
-    }
-
-    private static void RejectToken(DisplayPairingViewModel pairing, int times)
-    {
-        for (int i = 0; i < times; i++)
-        {
-            pairing.ApplySessions(new List<AuthorizedSessionPayload>());
-        }
     }
 
     private static PairingFixture PairedFixture()
