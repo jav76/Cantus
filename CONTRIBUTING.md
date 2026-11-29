@@ -49,6 +49,7 @@ Cantus adheres to strict C# conventions:
 - **No `var`**: Always use explicit types (`string title = "..."`, `int count = 0`).
 - **Target-typed `new()`**: Use `List<LyricLine> list = new();` when the type is declared on the left.
 - **File-scoped namespaces**: `namespace Cantus.Core;`.
+- **One type per file**: Each class, interface, record and enum gets its own file named after it (interfaces in `IName.cs`). Only an extremely simple type strictly tied to the file's main type, like a result enum only that interface uses, may share a file.
 - **Allman bracing**: Opening `{` on its own line.
 - **Structured logging**: Never interpolate strings into logger calls (use `_logger.LogInformation("Message {Param}", param)`).
 
