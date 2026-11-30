@@ -109,10 +109,13 @@ jobs:
     name: Publish Multi-Arch Docker Image (GHCR)
     needs: [prepare]
     runs-on: ubuntu-latest
-    # packages: write pushes the image to GHCR.
+    # packages: write pushes the image to GHCR. id-token and attestations write
+    # the image's build provenance attestation.
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
 
     steps:
       - name: Checkout Code
@@ -145,6 +148,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and Push Multi-Arch Image
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -158,6 +162,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # GHCR image names must be lowercase, and the repository name is not.
+      - name: Resolve Image Name
+        id: image
+        shell: bash
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Attest Image Provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
 
   # ============================================================================
   # 2. Cross-Platform Desktop Client Matrix Builds
@@ -561,8 +578,11 @@ jobs:
     needs: [prepare, publish-docker, build-desktop-clients, build-server-binaries]
     runs-on: ubuntu-latest
     # contents: write uploads SHA256SUMS.txt and publishes the draft release.
+    # id-token and attestations write the packages' build provenance attestation.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
 
     steps:
       - name: Checkout Code
@@ -585,6 +605,12 @@ jobs:
           set -euo pipefail
           cat ./checksums/CHECKSUMS-*.txt | sort -k2 > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      # One attestation covers every package, before the release goes public.
+      - name: Attest Package Provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS.txt
 
       - name: Publish Release
         env:
