@@ -48,6 +48,7 @@ dotnet publish "${CLIENT_PROJECT}" -f net10.0-desktop "${COMMON_ARGS[@]}" \
 
 echo "==> Publishing the bundled server (${RID})"
 dotnet publish "${SERVER_PROJECT}" "${COMMON_ARGS[@]}" \
+    -p:DebugType=embedded \
     -p:AppHostRelativeDotNet=../dotnet \
     -o "${OUTPUT_ABS}/server"
 
