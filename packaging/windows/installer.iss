@@ -27,6 +27,11 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
 SetupIconFile=..\icons\cantus.ico
+; Release CI defines UseSignTool and passes /Sazsign=... to ISCC, so Setup and its
+; uninstaller are signed with Artifact Signing. Local builds stay unsigned.
+#ifdef UseSignTool
+SignTool=azsign
+#endif
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
