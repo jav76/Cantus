@@ -15,7 +15,8 @@ namespace Cantus.Server.Endpoints;
 /// <summary>
 /// Display pairing and management. A waiting client requests a pairing code anonymously; an
 /// owner with a Session approves it, and the Display token is pushed to the waiting client's
-/// hub connection. Every other endpoint is owner-only and rejects Display tokens.
+/// hub connection. A Display can remove itself with <c>DELETE /api/displays/self</c>; every
+/// other endpoint is owner-only and rejects Display tokens.
 /// </summary>
 public static class DisplayEndpoints
 {
@@ -42,6 +43,10 @@ public static class DisplayEndpoints
         group.MapPatch("/{displayId}", HandleRename)
             .WithName("RenameDisplay")
             .WithSummary("Renames one of the caller's Displays.");
+
+        group.MapDelete("/self", HandleLeave)
+            .WithName("LeaveDisplay")
+            .WithSummary("Removes the calling Display, so a paired screen can unpair itself.");
 
         group.MapDelete("/{displayId}", HandleRevoke)
             .WithName("RevokeDisplay")
@@ -224,6 +229,42 @@ public static class DisplayEndpoints
 
         await displayConnections.DisconnectAsync(displayId);
         await NotifyDisplaysChangedAsync(hubContext, owner.Id);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// The Display-token counterpart of revoke: the screen removes itself, exactly as if its owner
+    /// had removed it. A Session is not a Display, so it gets 403.
+    /// </summary>
+    private static async Task<IResult> HandleLeave(
+        IDisplayService displayService,
+        IDisplayConnectionTracker displayConnections,
+        ICredentialResolver credentialResolver,
+        IHubContext<PlaybackHub, IPlaybackClient> hubContext,
+        HttpContext context,
+        ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken)
+    {
+        CallerCredential? caller = await credentialResolver.ResolveAsync(context, cancellationToken);
+        if (caller is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (caller.Display is not DisplayInfo display)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        bool revoked = await displayService.RevokeAsync(caller.Owner.Id, display.Id, cancellationToken);
+        if (!revoked)
+        {
+            return DisplayNotFound();
+        }
+
+        await displayConnections.DisconnectAsync(display.Id);
+        await NotifyDisplaysChangedAsync(hubContext, caller.Owner.Id);
+        loggerFactory.CreateLogger(LOGGER_CATEGORY).LogInformation("Display {DisplayId} left its owner", display.Id);
         return Results.NoContent();
     }
 

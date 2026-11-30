@@ -48,12 +48,28 @@
                     <!-- Paired Display -->
                     <StackPanel Spacing="8" Visibility="{x:Bind Pairing.DisplayInfoVisibility, Mode=OneWay}">
                         <TextBlock Text="Display" Style="{StaticResource CantusSectionLabelStyle}" />
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                             <views:CantusIcon Grid.Column="0" Kind="Display" Size="17" Foreground="{x:Bind Theme.PrimaryAccentBrush, Mode=OneWay}" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind Pairing.DisplayName, Mode=OneWay}" FontSize="13" FontFamily="{StaticResource CantusTextSemiBoldFontFamily}" Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Text="Paired display (view only)" FontSize="11" Foreground="{x:Bind Theme.TextMutedBrush, Mode=OneWay}" />
                             </StackPanel>
+                            <Button Grid.Column="2"
+                                    Click="OnLeaveDisplayClicked"
+                                    VerticalAlignment="Center"
+                                    Background="#15FFFFFF"
+                                    BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}"
+                                    BorderThickness="1"
+                                    Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}"
+                                    CornerRadius="8"
+                                    Padding="10,6"
+                                    ToolTipService.ToolTip="Stop being a display"
+                                    AutomationProperties.Name="Leave as display">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <views:CantusIcon Kind="SignOut" Size="14" VerticalAlignment="Center" />
+                                    <TextBlock Text="Leave" FontSize="12" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
                     </StackPanel>
 
