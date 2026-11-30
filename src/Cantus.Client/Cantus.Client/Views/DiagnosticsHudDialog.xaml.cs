@@ -33,9 +33,16 @@ public sealed partial class DiagnosticsHudDialog : ContentDialog
     {
         long r = rtt.GetValueOrDefault();
         long s = skew.GetValueOrDefault();
-        string skewSign = s >= 0 ? "+" : "";
-        return $"{r}ms / {skewSign}{s}ms";
+        return $"{r}ms / {ClockSkewText.Format(s)}";
     }
+
+    public Brush GetSkewBrush(long? skew, Brush normal) =>
+        ClockSkewText.IsLarge(skew.GetValueOrDefault()) ? ServerSettingsEntry.WarningBrush : normal;
+
+    public string GetSkewWarning(long? skew = null) => ClockSkewText.GetWarning(skew.GetValueOrDefault());
+
+    public Visibility GetSkewWarningVisibility(long? skew = null) =>
+        ClockSkewText.IsLarge(skew.GetValueOrDefault()) ? Visibility.Visible : Visibility.Collapsed;
 
     public string GetPollerCadenceText(string? status = null, int? intervalMs = null)
     {

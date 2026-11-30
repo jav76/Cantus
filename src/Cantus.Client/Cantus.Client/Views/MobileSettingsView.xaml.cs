@@ -249,9 +249,8 @@ public sealed partial class MobileSettingsView : UserControl
             : Visibility.Collapsed;
 
     public string GetRttText(long? rtt = null) => $"{rtt.GetValueOrDefault()}ms";
-    public string GetSkewText(long? skew = null)
-    {
-        long s = skew.GetValueOrDefault();
-        return $"{(s >= 0 ? "+" : "")}{s}ms";
-    }
+    public string GetSkewText(long? skew = null) => ClockSkewText.Format(skew.GetValueOrDefault());
+
+    public Brush GetSkewBrush(long? skew, Brush normal) =>
+        ClockSkewText.IsLarge(skew.GetValueOrDefault()) ? ServerSettingsEntry.WarningBrush : normal;
 }
