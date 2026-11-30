@@ -28,7 +28,7 @@ You need two devices: the screen you want to pair, and a phone or computer signe
 
 1. On the screen, open your Cantus address, for example `http://<your-server-ip>:5000`.
 2. In the **Account** section, choose **Pair as display**. On mobile layouts it is under the **Sync & Info** tab. The button only shows while the screen is signed out, so sign out there first if it is signed in.
-3. The screen shows a short code in large type, a QR code, the server address and how long the code is valid.
+3. The screen shows a short code in large type, a QR code, the server address and how long the code is valid. **Copy code** puts the code on the clipboard, for pasting it into another app on the same device. Browsers only allow this on HTTPS or `localhost`; elsewhere, select the code to copy it.
 
 Open the screen at the same address your phone uses (for example your public HTTPS address). The QR code and the address under the code are built from it.
 

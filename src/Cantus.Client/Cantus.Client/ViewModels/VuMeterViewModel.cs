@@ -9,6 +9,7 @@ using Cantus.Client.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Xaml;
+using Windows.UI;
 
 namespace Cantus.Client.ViewModels;
 
@@ -38,6 +39,15 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Bars reach full opacity at this level.</summary>
     public const float OPAQUE_LEVEL = 0.25f;
 
+    /// <summary>A band at or above this live level counts as maxed out and starts glowing.</summary>
+    public const float PEAK_LEVEL = 0.98f;
+
+    /// <summary>How long a maxed-out band keeps its full glow. Maxing out again restarts it.</summary>
+    public const long PEAK_HOLD_MS = 500;
+
+    /// <summary>How long the glow takes to fade after the hold.</summary>
+    public const long PEAK_FADE_MS = 500;
+
     internal const float SILENCE_LEVEL = 0.05f;
     internal const float REST_LEVEL = 0.002f;
     private const float ATTACK = 0.6f;
@@ -46,9 +56,12 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     private readonly IClientPreferences _preferences;
     private readonly IAudioLevelSourceProvider _provider;
     private readonly ILogger _logger;
+    private readonly IVuLevelSink? _levelSink;
     private readonly float[] _levels = new float[BAND_COUNT];
     private readonly float[] _target = new float[BAND_COUNT];
     private readonly float[] _live = new float[BAND_COUNT];
+    private readonly float[] _peakGlow = new float[BAND_COUNT];
+    private readonly long[] _peakHeldUntil = CreatePeakTimers();
 
     private bool _isEnabled;
     private bool _isPointerOver;
@@ -67,11 +80,13 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     public VuMeterViewModel(
         IClientPreferences preferences,
         IAudioLevelSourceProvider? provider = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        IVuLevelSink? levelSink = null)
     {
         _preferences = preferences;
         _provider = provider ?? NoAudioLevelSourceProvider.Instance;
         _logger = logger ?? NullLogger.Instance;
+        _levelSink = levelSink;
         _isEnabled = preferences.IsVuMeterEnabled;
 
         VuMeterSource? stored = preferences.VuMeterSource;
@@ -106,6 +121,12 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     public bool HasLiveSources => AvailableSources.Count > 1;
 
     public ReadOnlySpan<float> Levels => _levels;
+
+    /// <summary>
+    /// Per band, 0..1: 1 for <see cref="PEAK_HOLD_MS"/> after the band last maxed out
+    /// (<see cref="PEAK_LEVEL"/>), then easing to 0 over <see cref="PEAK_FADE_MS"/>.
+    /// </summary>
+    public ReadOnlySpan<float> PeakGlow => _peakGlow;
 
     /// <summary>The start in flight, if any; exposed so tests can await it.</summary>
     internal Task? PendingStart { get; private set; }
@@ -194,9 +215,12 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>A few words for menus: whether the bars are live right now.</summary>
-    public string ModeSummary => _mode == VuMeterMode.Live
-        ? $"Showing live {_selectedSource.GetDisplayName().ToLowerInvariant()}"
-        : "No live audio: plain seek bar";
+    public string ModeSummary => _mode switch
+    {
+        VuMeterMode.Live when _selectedSource == VuMeterSource.Remote => "Showing live levels from another device",
+        VuMeterMode.Live => $"Showing live {_selectedSource.GetDisplayName().ToLowerInvariant()}",
+        _ => "No live audio: plain seek bar",
+    };
 
     /// <summary>The source picker only matters when the meter is on and the platform has a live source.</summary>
     public Visibility SourcePickerVisibility => _isEnabled && HasLiveSources ? Visibility.Visible : Visibility.Collapsed;
@@ -276,6 +300,18 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     /// height. The curve lifts mid levels so a moderately loud band still
     /// reads clearly on a thin seek bar.
     /// </summary>
+    /// <summary>
+    /// A band's colour: <paramref name="peakColor"/> mixed into <paramref name="baseColor"/> by
+    /// <paramref name="glow"/>, with alpha scaled by <see cref="GetBarOpacity"/>.
+    /// </summary>
+    public static Color GetBandColor(Color baseColor, Color peakColor, float level, float glow)
+    {
+        double t = Math.Clamp(glow, 0, 1);
+        byte Mix(byte from, byte to) => (byte)Math.Round(from + (to - from) * t);
+        byte alpha = (byte)Math.Round(GetBarOpacity(level) * Mix(baseColor.A, peakColor.A));
+        return Color.FromArgb(alpha, Mix(baseColor.R, peakColor.R), Mix(baseColor.G, peakColor.G), Mix(baseColor.B, peakColor.B));
+    }
+
     public static double GetBarHeight(float level) => Math.Sqrt(Math.Clamp(level, 0, 1));
 
     /// <summary>One frame of the meter.</summary>
@@ -298,6 +334,12 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
         bool isLive = ReadLiveSource(nowMs);
         Mode = isLive ? VuMeterMode.Live : VuMeterMode.Static;
 
+        // Relayed levels are never sent back, so two devices cannot echo each other.
+        if (isPlaying && isLive && _selectedSource != VuMeterSource.Remote)
+        {
+            _levelSink?.Offer(_live, nowMs);
+        }
+
         if (isPlaying && isLive && !_isPointerOver)
         {
             Array.Copy(_live, _target, BAND_COUNT);
@@ -307,6 +349,7 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
             Array.Clear(_target);
         }
 
+        UpdatePeakGlow(nowMs);
         Smooth();
     }
 
@@ -372,8 +415,35 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
         LevelsUpdated?.Invoke(this, EventArgs.Empty);
     }
 
+    private void UpdatePeakGlow(long nowMs)
+    {
+        for (int i = 0; i < BAND_COUNT; i++)
+        {
+            if (_target[i] >= PEAK_LEVEL)
+            {
+                _peakHeldUntil[i] = nowMs + PEAK_HOLD_MS;
+            }
+
+            long heldUntil = _peakHeldUntil[i];
+            _peakGlow[i] = heldUntil == long.MinValue
+                ? 0
+                : nowMs < heldUntil
+                    ? 1
+                    : Math.Max(0, 1 - (float)(nowMs - heldUntil) / PEAK_FADE_MS);
+        }
+    }
+
+    private static long[] CreatePeakTimers()
+    {
+        long[] timers = new long[BAND_COUNT];
+        Array.Fill(timers, long.MinValue);
+        return timers;
+    }
+
     private void RestNow()
     {
+        Array.Clear(_peakGlow);
+        Array.Fill(_peakHeldUntil, long.MinValue);
         Array.Clear(_levels);
         Array.Clear(_target);
         if (!_isAtRest)

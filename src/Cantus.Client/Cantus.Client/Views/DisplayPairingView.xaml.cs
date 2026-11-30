@@ -1,12 +1,15 @@
+using System;
 using System.ComponentModel;
 using Cantus.Client.Models;
 using Cantus.Client.Services;
 using Cantus.Client.ViewModels;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace Cantus.Client.Views;
 
@@ -17,6 +20,11 @@ namespace Cantus.Client.Views;
 public sealed partial class DisplayPairingView : UserControl
 {
     private const double QR_MODULE_SIZE = 8.0;
+    private const string COPY_LABEL = "Copy code";
+    private static readonly TimeSpan COPIED_DURATION = TimeSpan.FromSeconds(2);
+    private static readonly ILogger<DisplayPairingView> _logger = ClientLoggingManager.CreateLogger<DisplayPairingView>();
+
+    private DispatcherTimer? _copiedTimer;
 
     // Rows overlap by a fraction of a pixel so scaled rendering leaves no seams between them.
     private const double QR_ROW_OVERLAP = 0.5;
@@ -122,6 +130,10 @@ public sealed partial class DisplayPairingView : UserControl
         {
             RenderQrCode();
         }
+        else if (e.PropertyName == nameof(DisplayPairingViewModel.CodeText))
+        {
+            ShowCopyLabel(COPY_LABEL, copied: false);
+        }
     }
 
     private void RenderQrCode()
@@ -152,6 +164,53 @@ public sealed partial class DisplayPairingView : UserControl
             Canvas.SetTop(rectangle, run.Row * QR_MODULE_SIZE);
             QrCanvas.Children.Add(rectangle);
         }
+    }
+
+    /// <summary>
+    /// Copies the code without its display separator; approval accepts it either way. Browsers
+    /// only allow this on HTTPS or localhost, so the code text is also selectable.
+    /// </summary>
+    private void OnCopyCodeClicked(object sender, RoutedEventArgs e)
+    {
+        string? code = Pairing?.Code?.Trim();
+        if (string.IsNullOrEmpty(code))
+        {
+            return;
+        }
+
+        try
+        {
+            DataPackage package = new();
+            package.SetText(code);
+            Clipboard.SetContent(package);
+            ShowCopyLabel("Copied", copied: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Copying the pairing code failed");
+            ShowCopyLabel("Select the code to copy it", copied: false);
+        }
+
+        _copiedTimer ??= CreateCopiedTimer();
+        _copiedTimer.Stop();
+        _copiedTimer.Start();
+    }
+
+    private DispatcherTimer CreateCopiedTimer()
+    {
+        DispatcherTimer timer = new() { Interval = COPIED_DURATION };
+        timer.Tick += (s, e) =>
+        {
+            timer.Stop();
+            ShowCopyLabel(COPY_LABEL, copied: false);
+        };
+        return timer;
+    }
+
+    private void ShowCopyLabel(string label, bool copied)
+    {
+        CopyCodeText.Text = label;
+        CopiedIcon.Visibility = copied ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnCancelClicked(object sender, RoutedEventArgs e)

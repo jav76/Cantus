@@ -1,30 +1,29 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using Cantus.Client.ViewModels;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
+using Windows.UI;
+using Path = Microsoft.UI.Xaml.Shapes.Path;
 
 namespace Cantus.Client.Views;
 
 /// <summary>
-/// Draws <see cref="VuMeterViewModel"/> levels as thin vertical bars behind a
-/// seek bar, only over the played part, with the whole spectrum (low to high
-/// frequency) spread across that part so it always shows every band. Bars grow out of the seek bar's centre line, and a
-/// quiet bar fades to fully transparent (<see cref="VuMeterViewModel.GetBarOpacity"/>),
-/// so silent frequencies leave the seek bar clear. Only bars inside the played
-/// part are updated, and only when the meter raises
-/// <see cref="VuMeterViewModel.LevelsUpdated"/>.
+/// Draws <see cref="VuMeterViewModel"/> levels behind a seek bar as one seamless shape: a
+/// smooth curve through every band (<see cref="VuMeterOutline"/>), mirrored about the seek
+/// bar's centre line, over the played part only, with the whole spectrum (low to high
+/// frequency) spread across that part. A horizontal gradient carries each band's
+/// <see cref="VuMeterViewModel.GetBarOpacity"/> as the accent colour's alpha, so quiet
+/// frequencies fade smoothly into a clear seek bar. Redrawn only when the meter raises
+/// <see cref="VuMeterViewModel.LevelsUpdated"/> or the played edge moves half a pixel.
 /// </summary>
 public sealed partial class VuMeterBars : Canvas
 {
-    private const double BAR_WIDTH = 3;
-    private const double BAR_GAP = 2;
-    private const double PITCH = BAR_WIDTH + BAR_GAP;
-    private const double MIN_CHANGE = 0.01;
+    private const double MIN_WIDTH_CHANGE = 0.5;
 
     public static readonly DependencyProperty MeterProperty =
         DependencyProperty.Register(
@@ -38,36 +37,56 @@ public sealed partial class VuMeterBars : Canvas
             nameof(Progress),
             typeof(double),
             typeof(VuMeterBars),
-            new PropertyMetadata(0.0, (d, e) => ((VuMeterBars)d).UpdatePlayedRegion()));
+            new PropertyMetadata(0.0, (d, e) => ((VuMeterBars)d).Redraw(force: false)));
 
+    /// <summary>Supplies the colour; a solid brush is expected, and its colour is followed if it changes.</summary>
     public static readonly DependencyProperty BarBrushProperty =
         DependencyProperty.Register(
             nameof(BarBrush),
             typeof(Brush),
             typeof(VuMeterBars),
-            new PropertyMetadata(null, (d, e) => ((VuMeterBars)d).ApplyBrush()));
+            new PropertyMetadata(null, (d, e) => ((VuMeterBars)d).WatchBrushes()));
 
-    private readonly List<Rectangle> _bars = [];
-    private readonly List<ScaleTransform> _scales = [];
-    private double[] _shownOpacity = [];
+    /// <summary>The colour a band blends to while it glows after maxing out (<see cref="VuMeterViewModel.PeakGlow"/>).</summary>
+    public static readonly DependencyProperty PeakBrushProperty =
+        DependencyProperty.Register(
+            nameof(PeakBrush),
+            typeof(Brush),
+            typeof(VuMeterBars),
+            new PropertyMetadata(null, (d, e) => ((VuMeterBars)d).WatchBrushes()));
+
+    private readonly Path _shape = new();
+    private readonly BrushColor _barColor;
+    private readonly BrushColor _peakColor;
     private VuMeterViewModel? _subscribed;
-    private int _visibleBars;
-    private double _clipWidth = -1;
+    private double _drawnWidth = -1;
     private bool _isLoaded;
 
     public VuMeterBars()
     {
         IsHitTestVisible = false;
-        SizeChanged += (s, e) => Rebuild();
+        _barColor = new BrushColor(() => Redraw(force: true));
+        _peakColor = new BrushColor(() => Redraw(force: true));
+        Children.Add(_shape);
+        SizeChanged += (s, e) =>
+        {
+            // The shape always covers the whole meter, so its layout never depends on the geometry.
+            _shape.Width = e.NewSize.Width;
+            _shape.Height = e.NewSize.Height;
+            Redraw(force: true);
+        };
         Loaded += (s, e) =>
         {
             _isLoaded = true;
             Subscribe(Meter);
+            WatchBrushes();
         };
         Unloaded += (s, e) =>
         {
             _isLoaded = false;
             Subscribe(null);
+            _barColor.Watch(null);
+            _peakColor.Watch(null);
         };
     }
 
@@ -88,6 +107,12 @@ public sealed partial class VuMeterBars : Canvas
     {
         get => (Brush?)GetValue(BarBrushProperty);
         set => SetValue(BarBrushProperty, value);
+    }
+
+    public Brush? PeakBrush
+    {
+        get => (Brush?)GetValue(PeakBrushProperty);
+        set => SetValue(PeakBrushProperty, value);
     }
 
     private static void OnMeterChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -115,7 +140,7 @@ public sealed partial class VuMeterBars : Canvas
         }
 
         UpdateVisibility();
-        ApplyLevels(force: true);
+        Redraw(force: true);
     }
 
     private void OnMeterPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -131,113 +156,95 @@ public sealed partial class VuMeterBars : Canvas
         Visibility = _subscribed?.IsEnabled == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnLevelsUpdated(object? sender, EventArgs e) => ApplyLevels(force: false);
+    private void OnLevelsUpdated(object? sender, EventArgs e) => Redraw(force: true);
 
-    private void Rebuild()
+    private void WatchBrushes()
     {
-        Children.Clear();
-        _bars.Clear();
-        _scales.Clear();
-        _visibleBars = 0;
-        _clipWidth = -1;
-
-        double width = ActualWidth;
-        double height = ActualHeight;
-        if (width <= 0 || height <= 0)
+        if (!_isLoaded)
         {
             return;
         }
 
-        int count = Math.Max(2, (int)((width + BAR_GAP) / PITCH));
-        _shownOpacity = new double[count];
-        for (int i = 0; i < count; i++)
-        {
-            ScaleTransform scale = new() { CenterY = height / 2, ScaleY = 0 };
-            Rectangle bar = new()
-            {
-                Width = BAR_WIDTH,
-                Height = height,
-                RadiusX = BAR_WIDTH / 2,
-                RadiusY = BAR_WIDTH / 2,
-                Fill = BarBrush,
-                RenderTransform = scale,
-                Opacity = 0,
-                Visibility = Visibility.Collapsed,
-            };
-            SetLeft(bar, i * PITCH);
-            Children.Add(bar);
-            _bars.Add(bar);
-            _scales.Add(scale);
-        }
-
-        UpdatePlayedRegion();
-        ApplyLevels(force: true);
+        _barColor.Watch(BarBrush);
+        _peakColor.Watch(PeakBrush ?? BarBrush);
+        Redraw(force: true);
     }
 
-    /// <summary>Shows the bars that start inside the played part and clips the one cut by its edge.</summary>
-    private void UpdatePlayedRegion()
+    private void Redraw(bool force)
     {
-        if (_bars.Count == 0)
-        {
-            return;
-        }
-
         double playedWidth = Math.Clamp(Progress, 0, 1) * ActualWidth;
-        int visible = Math.Min(_bars.Count, (int)Math.Ceiling(playedWidth / PITCH));
-        if (visible != _visibleBars)
-        {
-            for (int i = Math.Min(visible, _visibleBars); i < Math.Max(visible, _visibleBars); i++)
-            {
-                _bars[i].Visibility = i < visible ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            _visibleBars = visible;
-
-            // Every visible bar now maps to a slightly different band.
-            ApplyLevels(force: true);
-        }
-
-        if (Math.Abs(playedWidth - _clipWidth) >= 0.5)
-        {
-            _clipWidth = playedWidth;
-            Clip = new RectangleGeometry { Rect = new Rect(0, 0, playedWidth, ActualHeight) };
-        }
-    }
-
-    private void ApplyLevels(bool force)
-    {
-        if (_scales.Count == 0)
+        if (!force && Math.Abs(playedWidth - _drawnWidth) < MIN_WIDTH_CHANGE)
         {
             return;
         }
 
-        double lastIndex = Math.Max(1, _visibleBars - 1);
-        for (int i = 0; i < _visibleBars; i++)
+        _drawnWidth = playedWidth;
+        ReadOnlySpan<float> levels = _subscribed is null ? ReadOnlySpan<float>.Empty : _subscribed.Levels;
+        if (playedWidth < 1 || ActualHeight <= 0 || levels.Length < 2 || IsAtRest(levels))
         {
-            float level = _subscribed?.SampleLevel(i / lastIndex) ?? 0;
-            double opacity = VuMeterViewModel.GetBarOpacity(level);
-            bool wasHidden = _shownOpacity[i] == 0;
-            if (force || Math.Abs(_shownOpacity[i] - opacity) >= MIN_CHANGE || (opacity == 0) != wasHidden)
-            {
-                _shownOpacity[i] = opacity;
-                _bars[i].Opacity = opacity;
-            }
-
-            // A transparent bar's height does not show, so it is left alone until it reappears.
-            ScaleTransform transform = _scales[i];
-            double height = VuMeterViewModel.GetBarHeight(level);
-            if (opacity > 0 && (force || wasHidden || Math.Abs(transform.ScaleY - height) >= MIN_CHANGE))
-            {
-                transform.ScaleY = height;
-            }
+            _shape.Data = null;
+            return;
         }
+
+        string pathData = VuMeterOutline.ToPathData(VuMeterOutline.Build(levels, playedWidth, ActualHeight));
+        _shape.Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), pathData);
+        _shape.Fill = BuildFill(levels, _subscribed!.PeakGlow);
     }
 
-    private void ApplyBrush()
+    /// <summary>A new brush each frame: Skia caches a gradient's shader, so edited stops would not show.</summary>
+    private LinearGradientBrush BuildFill(ReadOnlySpan<float> levels, ReadOnlySpan<float> peakGlow)
     {
-        foreach (Rectangle bar in _bars)
+        LinearGradientBrush fill = new() { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+        for (int i = 0; i < levels.Length; i++)
         {
-            bar.Fill = BarBrush;
+            fill.GradientStops.Add(new GradientStop
+            {
+                Offset = (double)i / (levels.Length - 1),
+                Color = VuMeterViewModel.GetBandColor(_barColor.Color, _peakColor.Color, levels[i], peakGlow[i]),
+            });
+        }
+
+        return fill;
+    }
+
+    private static bool IsAtRest(ReadOnlySpan<float> levels)
+    {
+        foreach (float level in levels)
+        {
+            if (level > VuMeterViewModel.INVISIBLE_LEVEL)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The colour of a brush, followed as it changes: the theme recolours its accent brushes in
+    /// place, so only watching which brush is bound would miss a palette switch.
+    /// </summary>
+    private sealed class BrushColor
+    {
+        private readonly Action _changed;
+        private SolidColorBrush? _brush;
+        private long _token;
+
+        public BrushColor(Action changed)
+        {
+            _changed = changed;
+        }
+
+        public Color Color => _brush?.Color ?? Colors.White;
+
+        public void Watch(Brush? brush)
+        {
+            _brush?.UnregisterPropertyChangedCallback(SolidColorBrush.ColorProperty, _token);
+            _brush = brush as SolidColorBrush;
+            if (_brush is not null)
+            {
+                _token = _brush.RegisterPropertyChangedCallback(SolidColorBrush.ColorProperty, (s, e) => _changed());
+            }
         }
     }
 }

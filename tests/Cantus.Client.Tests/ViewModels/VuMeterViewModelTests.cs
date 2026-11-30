@@ -577,7 +577,200 @@ public sealed class VuMeterViewModelTests
         VuMeterViewModel.GetBarHeight(level).Should().BeApproximately(expected, 1e-9);
     }
 
+    [Fact]
+    public async Task Update_LiveLocalSourceWhilePlaying_OffersTheRawBandsToTheSink()
+    {
+        // Arrange
+        RecordingSink sink = new();
+        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        VuMeterViewModel meter = new(Preferences(), provider, levelSink: sink);
+        await meter.ActivateAsync();
+        provider.Created[0].Bands.AsSpan().Fill(0.7f);
+        meter.SetPointerOver(true);
+
+        // Act
+        meter.Update(1_000, isPlaying: true);
+
+        // Assert
+        sink.Frames.Should().ContainSingle();
+        sink.Frames[0].Should().OnlyContain(level => level == 0.7f, "the pointer hides the bars here, not on other devices");
+        sink.Times.Should().Equal(1_000);
+    }
+
+    [Fact]
+    public async Task Update_Paused_OffersNothing()
+    {
+        // Arrange
+        RecordingSink sink = new();
+        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        VuMeterViewModel meter = new(Preferences(), provider, levelSink: sink);
+        await meter.ActivateAsync();
+        provider.Created[0].Bands.AsSpan().Fill(0.7f);
+
+        // Act
+        meter.Update(1_000, isPlaying: false);
+
+        // Assert
+        sink.Frames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Update_RelayedSource_IsNeverSentBack()
+    {
+        // Arrange
+        RecordingSink sink = new();
+        FakeProvider provider = new(defaultSource: VuMeterSource.Remote)
+        {
+            AvailableSources = [VuMeterSource.None, VuMeterSource.Remote],
+        };
+        VuMeterViewModel meter = new(Preferences(), provider, levelSink: sink);
+        await meter.ActivateAsync();
+        provider.Created[0].Bands.AsSpan().Fill(0.7f);
+
+        // Act
+        meter.Update(1_000, isPlaying: true);
+
+        // Assert
+        meter.Mode.Should().Be(VuMeterMode.Live);
+        sink.Frames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ModeSummary_LiveRelayedLevels_SaysWhereTheyComeFrom()
+    {
+        // Arrange
+        FakeProvider provider = new(defaultSource: VuMeterSource.Remote)
+        {
+            AvailableSources = [VuMeterSource.None, VuMeterSource.Remote],
+        };
+        VuMeterViewModel meter = new(Preferences(), provider);
+        await meter.ActivateAsync();
+        provider.Created[0].Bands.AsSpan().Fill(0.7f);
+
+        // Act
+        meter.Update(1_000, isPlaying: true);
+
+        // Assert
+        meter.ModeSummary.Should().Be("Showing live levels from another device");
+    }
+
+    [Fact]
+    public async Task PeakGlow_MaxedOutBand_HoldsForASecondThenFades()
+    {
+        // Arrange
+        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        VuMeterViewModel meter = new(Preferences(), provider);
+        await meter.ActivateAsync();
+        FakeSource source = provider.Created[0];
+        source.Bands.AsSpan().Fill(0.5f);
+        source.Bands[3] = 1f;
+
+        // Act
+        meter.Update(1_000, isPlaying: true);
+        source.Bands[3] = 0.5f;
+        float atPeak = meter.PeakGlow[3];
+        meter.Update(1_000 + VuMeterViewModel.PEAK_HOLD_MS - 1, isPlaying: true);
+        float endOfHold = meter.PeakGlow[3];
+        meter.Update(1_000 + VuMeterViewModel.PEAK_HOLD_MS + VuMeterViewModel.PEAK_FADE_MS / 2, isPlaying: true);
+        float halfFaded = meter.PeakGlow[3];
+        meter.Update(1_000 + VuMeterViewModel.PEAK_HOLD_MS + VuMeterViewModel.PEAK_FADE_MS, isPlaying: true);
+
+        // Assert
+        atPeak.Should().Be(1f);
+        endOfHold.Should().Be(1f);
+        halfFaded.Should().BeApproximately(0.5f, 0.001f);
+        meter.PeakGlow[3].Should().Be(0f);
+        meter.PeakGlow[2].Should().Be(0f, "only the band that maxed out glows");
+    }
+
+    [Fact]
+    public async Task PeakGlow_MaxingOutAgain_RestartsTheHold()
+    {
+        // Arrange
+        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        VuMeterViewModel meter = new(Preferences(), provider);
+        await meter.ActivateAsync();
+        FakeSource source = provider.Created[0];
+        source.Bands.AsSpan().Fill(1f);
+        meter.Update(1_000, isPlaying: true);
+
+        // Act
+        meter.Update(1_800, isPlaying: true);
+        source.Bands.AsSpan().Fill(0.5f);
+        meter.Update(1_800 + VuMeterViewModel.PEAK_HOLD_MS - 1, isPlaying: true);
+
+        // Assert
+        meter.PeakGlow[0].Should().Be(1f, "the second peak at 1.8 s restarts the hold");
+    }
+
+    [Fact]
+    public async Task PeakGlow_JustBelowThePeakLevel_DoesNotGlow()
+    {
+        // Arrange
+        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        VuMeterViewModel meter = new(Preferences(), provider);
+        await meter.ActivateAsync();
+        provider.Created[0].Bands.AsSpan().Fill(VuMeterViewModel.PEAK_LEVEL - 0.01f);
+
+        // Act
+        meter.Update(1_000, isPlaying: true);
+
+        // Assert
+        meter.PeakGlow.ToArray().Should().OnlyContain(glow => glow == 0f);
+    }
+
+    [Fact]
+    public async Task PeakGlow_MeterTurnedOff_IsCleared()
+    {
+        // Arrange
+        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        VuMeterViewModel meter = new(Preferences(), provider);
+        await meter.ActivateAsync();
+        provider.Created[0].Bands.AsSpan().Fill(1f);
+        meter.Update(1_000, isPlaying: true);
+
+        // Act
+        meter.IsEnabled = false;
+
+        // Assert
+        meter.PeakGlow.ToArray().Should().OnlyContain(glow => glow == 0f);
+    }
+
+    [Fact]
+    public void GetBandColor_BlendsTowardThePeakColourByTheGlow()
+    {
+        Windows.UI.Color primary = Windows.UI.Color.FromArgb(255, 200, 0, 0);
+        Windows.UI.Color secondary = Windows.UI.Color.FromArgb(255, 0, 100, 200);
+
+        VuMeterViewModel.GetBandColor(primary, secondary, 1f, 0f).Should().Be(primary);
+        VuMeterViewModel.GetBandColor(primary, secondary, 1f, 1f).Should().Be(secondary);
+        VuMeterViewModel.GetBandColor(primary, secondary, 1f, 0.5f)
+            .Should().Be(Windows.UI.Color.FromArgb(255, 100, 50, 100));
+    }
+
+    [Fact]
+    public void GetBandColor_QuietBand_StaysTransparentWhileGlowing()
+    {
+        Windows.UI.Color primary = Windows.UI.Color.FromArgb(255, 200, 0, 0);
+        Windows.UI.Color secondary = Windows.UI.Color.FromArgb(255, 0, 100, 200);
+
+        VuMeterViewModel.GetBandColor(primary, secondary, VuMeterViewModel.INVISIBLE_LEVEL, 1f).A.Should().Be(0);
+    }
+
     private static ClientPreferences Preferences() => new(new InMemorySettingsStore());
+
+    private sealed class RecordingSink : IVuLevelSink
+    {
+        public List<float[]> Frames { get; } = [];
+
+        public List<long> Times { get; } = [];
+
+        public void Offer(ReadOnlySpan<float> bands, long nowMs)
+        {
+            Frames.Add(bands.ToArray());
+            Times.Add(nowMs);
+        }
+    }
 
     private static async Task<VuMeterViewModel> LiveMeterAsync(float level)
     {

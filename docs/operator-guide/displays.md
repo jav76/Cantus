@@ -14,6 +14,7 @@ A Display token lets one screen watch one owner's playback. Everything else is c
 | Receive the owner's playback state, lyrics, track offsets and diagnostics | Change track offsets or lyrics overrides, or list lyric candidates |
 | Run clock sync, report visibility and ask for a refresh (throttled to one per owner every 5 seconds) | Call any owner-only endpoint: each returns `403 Forbidden` and changes nothing |
 | Keep the owner's adaptive polling running while it is connected | List, approve, rename or revoke Displays |
+| Show VU meter levels relayed from the owner's desktop app | Publish VU meter levels of its own |
 | | Read the owner's Session id, Spotify tokens or session list |
 | | Join the sign-in handoff that would hand it the owner's Session |
 | | See any other owner's playback |

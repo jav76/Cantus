@@ -45,6 +45,12 @@ public interface ISignalRPlaybackClient : IAsyncDisposable
     /// <summary>The owner's Display list changed on the server; fetch it again.</summary>
     event Action? DisplaysChanged;
 
+    /// <summary>Seek bar VU meter levels, 0..255 per band, relayed from another of the owner's devices.</summary>
+    event Action<byte[]>? VuLevelsReceived;
+
+    /// <summary>Whether any of the owner's devices is showing relayed VU meter levels.</summary>
+    event Action<bool>? VuLevelsDemandChanged;
+
     Task StartAsync(CancellationToken cancellationToken = default);
     Task<bool> TryConnectAsync(CancellationToken cancellationToken = default);
     Task SyncClockAsync();
@@ -62,6 +68,12 @@ public interface ISignalRPlaybackClient : IAsyncDisposable
     Task SubscribeToUserAsync([Redact] string? userId);
     Task ReportVisibilityAsync(bool isVisible);
     Task RefreshPlaybackAsync();
+
+    /// <summary>Hub <c>SetVuMeterListening</c>. Does nothing while disconnected; the caller re-sends on <see cref="Connected"/>.</summary>
+    Task SetVuMeterListeningAsync(bool isListening);
+
+    /// <summary>Hub <c>PublishVuLevels</c>, sent without waiting for a reply. Failures are dropped.</summary>
+    Task PublishVuLevelsAsync(byte[] bands);
     Task LogoutAsync();
     Task ReconnectWithTokenAsync([Redact] string? sessionToken);
 

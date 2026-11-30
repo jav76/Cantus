@@ -67,6 +67,7 @@
                 <views:VuMeterBars Meter="{x:Bind ViewModel.VuMeter, Mode=OneWay}"
                                    Progress="{x:Bind ViewModel.ProgressFraction, Mode=OneWay}"
                                    BarBrush="{x:Bind Theme.PrimaryAccentBrush, Mode=OneWay}"
+                                   PeakBrush="{x:Bind Theme.SecondaryAccentBrush, Mode=OneWay}"
                                    Height="36"
                                    Opacity="0.85"
                                    VerticalAlignment="Center" />

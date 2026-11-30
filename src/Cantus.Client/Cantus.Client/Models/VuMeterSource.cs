@@ -17,6 +17,9 @@ public enum VuMeterSource
 
     /// <summary>Audio from a browser tab or the screen, chosen in the browser's share picker.</summary>
     SharedAudio,
+
+    /// <summary>Levels another of the owner's devices captures, relayed by the server.</summary>
+    Remote,
 }
 
 /// <summary>Whether the meter is showing real levels or leaving the seek bar plain.</summary>
@@ -34,6 +37,7 @@ public static class VuMeterSourceExtensions
         VuMeterSource.SystemAudio => "System audio",
         VuMeterSource.Microphone => "Microphone",
         VuMeterSource.SharedAudio => "Tab or screen audio",
+        VuMeterSource.Remote => "Another device",
         _ => source.ToString(),
     };
 }

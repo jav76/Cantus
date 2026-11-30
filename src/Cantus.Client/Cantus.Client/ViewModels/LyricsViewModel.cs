@@ -547,7 +547,8 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         _vuMeter = new VuMeterViewModel(
             _preferences,
             audioLevelSources,
-            ClientLoggingManager.CreateLogger<VuMeterViewModel>());
+            ClientLoggingManager.CreateLogger<VuMeterViewModel>(),
+            new VuLevelPublisher(client));
         _ambientBackdrop = new AmbientBackdrop<Microsoft.UI.Xaml.Media.ImageSource>(
             CreateSharpBackdrop,
             CreateBlurredBackdropAsync,

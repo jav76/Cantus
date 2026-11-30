@@ -8,13 +8,19 @@ namespace Cantus.Client.Services.Audio;
 /// The meter sources this device offers. Desktop and WinUI capture system
 /// audio (Linux monitor or Windows loopback) and use it by default, since it
 /// needs no permission. The browser offers the microphone and shared tab or
-/// screen audio, each behind a browser prompt, so it defaults to none.
+/// screen audio, each behind a browser prompt. With a hub client, every
+/// platform also offers levels relayed from another of the owner's devices,
+/// which the browser uses by default because it needs no prompt.
 /// </summary>
 public sealed class PlatformAudioLevelSourceProvider : IAudioLevelSourceProvider
 {
-    public PlatformAudioLevelSourceProvider()
+    private readonly ISignalRPlaybackClient? _relay;
+
+    public PlatformAudioLevelSourceProvider(ISignalRPlaybackClient? relay = null)
     {
+        _relay = relay;
         List<VuMeterSource> sources = [VuMeterSource.None];
+        VuMeterSource localDefault = VuMeterSource.None;
 #if __WASM__
         foreach (VuMeterSource source in new[] { VuMeterSource.Microphone, VuMeterSource.SharedAudio })
         {
@@ -23,16 +29,21 @@ public sealed class PlatformAudioLevelSourceProvider : IAudioLevelSourceProvider
                 sources.Add(source);
             }
         }
-
-        DefaultSource = VuMeterSource.None;
 #else
         if (OperatingSystem.IsWindows() || MonitorCaptureLevelSource.IsSupported())
         {
             sources.Add(VuMeterSource.SystemAudio);
+            localDefault = VuMeterSource.SystemAudio;
+        }
+#endif
+        if (relay is not null)
+        {
+            sources.Add(VuMeterSource.Remote);
         }
 
-        DefaultSource = sources[^1];
-#endif
+        DefaultSource = localDefault != VuMeterSource.None || relay is null
+            ? localDefault
+            : VuMeterSource.Remote;
         AvailableSources = sources;
     }
 
@@ -45,6 +56,11 @@ public sealed class PlatformAudioLevelSourceProvider : IAudioLevelSourceProvider
         if (!Contains(source) || source == VuMeterSource.None)
         {
             return null;
+        }
+
+        if (source == VuMeterSource.Remote)
+        {
+            return _relay is null ? null : new RemoteAudioLevelSource(_relay);
         }
 
 #if __WASM__

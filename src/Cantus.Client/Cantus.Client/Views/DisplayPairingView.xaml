@@ -84,8 +84,30 @@
                                            FontSize="104"
                                            FontFamily="{StaticResource MonoBoldFontFamily}"
                                            CharacterSpacing="80"
+                                           IsTextSelectionEnabled="True"
                                            Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}" />
                             </Viewbox>
+                            <Button x:Name="CopyCodeButton"
+                                    Click="OnCopyCodeClicked"
+                                    HorizontalAlignment="Center"
+                                    Background="#1AFFFFFF"
+                                    BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}"
+                                    BorderThickness="1"
+                                    Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}"
+                                    CornerRadius="8"
+                                    Padding="14,6"
+                                    ToolTipService.ToolTip="Copy the pairing code"
+                                    AutomationProperties.Name="Copy pairing code">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <views:CantusIcon x:Name="CopiedIcon"
+                                                      Kind="Check"
+                                                      Size="14"
+                                                      Visibility="Collapsed"
+                                                      Foreground="{x:Bind Theme.PrimaryAccentBrush, Mode=OneWay}"
+                                                      VerticalAlignment="Center" />
+                                    <TextBlock x:Name="CopyCodeText" Text="Copy code" FontSize="13" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                             <TextBlock Text="{x:Bind Pairing.ServerBaseUrl, Mode=OneWay}"
                                        FontSize="18"
                                        FontFamily="{StaticResource CantusTextSemiBoldFontFamily}"

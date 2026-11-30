@@ -63,6 +63,11 @@ public static class PlaybackGroups
 
         public Task ReceiveDisplaysChanged() => _owners.ReceiveDisplaysChanged();
 
+        public Task ReceiveVuLevels(byte[] bands) =>
+            Task.WhenAll(_owners.ReceiveVuLevels(bands), _displays.ReceiveVuLevels(bands));
+
+        public Task ReceiveVuLevelsDemand(bool hasListeners) => _owners.ReceiveVuLevelsDemand(hasListeners);
+
         public Task ReceiveDisplayPaired(DisplayPairedDto pairing) => NotForViewers();
 
         public Task ReceiveDisplayRevoked(string displayId) => NotForViewers();

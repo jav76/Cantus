@@ -23,6 +23,7 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
     private readonly IDisplayPairingService _pairings;
     private readonly IDisplayConnectionTracker _displayConnections;
     private readonly ILocalPlaybackIngest _localIngest;
+    private readonly IVuLevelRelay _vuLevels;
     private readonly ILogger<PlaybackHub> _logger;
 
     public PlaybackHub(
@@ -34,6 +35,7 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
         IDisplayPairingService pairings,
         IDisplayConnectionTracker displayConnections,
         ILocalPlaybackIngest localIngest,
+        IVuLevelRelay vuLevels,
         ILogger<PlaybackHub> logger)
     {
         _registry = registry;
@@ -44,6 +46,7 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
         _pairings = pairings;
         _displayConnections = displayConnections;
         _localIngest = localIngest;
+        _vuLevels = vuLevels;
         _logger = logger;
     }
 
@@ -113,6 +116,10 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
                 if (!forDisplay)
                 {
                     await Clients.Caller.ReceiveSessions(sessionDtos);
+                    if (_vuLevels.HasListeners(userId))
+                    {
+                        await Clients.Caller.ReceiveVuLevelsDemand(true);
+                    }
                 }
                 else
                 {
@@ -173,6 +180,10 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
         _registry.UnregisterConnection(Context.ConnectionId);
         _pairings.Cancel(Context.ConnectionId);
         _localIngest.ReleaseConnection(Context.ConnectionId);
+        if (_vuLevels.RemoveConnection(Context.ConnectionId, out string? vuOwnerId) && vuOwnerId is not null)
+        {
+            await Clients.Group(PlaybackGroups.Owner(vuOwnerId)).ReceiveVuLevelsDemand(false);
+        }
 
         if (Context.Items.TryGetValue(DISPLAY_ID_ITEM, out object? item) && item is string displayId)
         {
@@ -330,6 +341,49 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
         }
 
         return (int)_localIngest.Submit(Context.ConnectionId, session, update);
+    }
+
+    /// <summary>
+    /// Marks the caller as showing VU meter levels relayed from another of the owner's devices.
+    /// Displays may listen: the frames carry nothing but levels.
+    /// </summary>
+    public async Task SetVuMeterListening(bool isListening)
+    {
+        string? userId = _registry.GetConnectionSubscription(Context.ConnectionId);
+        if (string.IsNullOrEmpty(userId))
+        {
+            return;
+        }
+
+        if (_vuLevels.SetListening(Context.ConnectionId, userId, isListening))
+        {
+            await Clients.Group(PlaybackGroups.Owner(userId)).ReceiveVuLevelsDemand(_vuLevels.HasListeners(userId));
+        }
+    }
+
+    /// <summary>
+    /// Forwards one frame of VU meter levels from a Session connection to the owner's other
+    /// listeners. Clients send it without waiting for a reply, and it awaits nothing but the
+    /// fan-out, so it never holds the invocation slot SyncClock shares.
+    /// </summary>
+    public Task PublishVuLevels(byte[] bands)
+    {
+        if (GetCredentialKind() is not CredentialKind.Session
+            || bands is not { Length: > 0 and <= IVuLevelRelay.MAX_BANDS })
+        {
+            return Task.CompletedTask;
+        }
+
+        string? userId = _registry.GetConnectionSubscription(Context.ConnectionId);
+        if (string.IsNullOrEmpty(userId) || !_vuLevels.TryAcceptFrame(Context.ConnectionId, userId))
+        {
+            return Task.CompletedTask;
+        }
+
+        IReadOnlyList<string> listeners = _vuLevels.GetListeners(userId, Context.ConnectionId);
+        return listeners.Count == 0
+            ? Task.CompletedTask
+            : Clients.Clients(listeners).ReceiveVuLevels(bands);
     }
 
     public Task ReportClientVisibility(bool isVisible)
