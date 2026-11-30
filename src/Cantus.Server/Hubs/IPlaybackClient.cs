@@ -30,4 +30,13 @@ public interface IPlaybackClient
     /// paired, renamed, revoked or connected. Carries no payload; the owner fetches the list.
     /// </summary>
     Task ReceiveDisplaysChanged();
+
+    /// <summary>One frame of seek bar VU meter levels, 0..255 per band, from another of the owner's devices.</summary>
+    Task ReceiveVuLevels(byte[] bands);
+
+    /// <summary>
+    /// Tells the owner's Session connections whether any device is showing relayed VU meter
+    /// levels, so a capturing client uploads only while someone is watching.
+    /// </summary>
+    Task ReceiveVuLevelsDemand(bool hasListeners);
 }

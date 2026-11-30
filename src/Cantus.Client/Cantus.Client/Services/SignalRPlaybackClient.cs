@@ -273,6 +273,7 @@ public sealed class ClockSyncResponsePayload
 [JsonSerializable(typeof(PlayerCapabilitiesPayload))]
 [JsonSerializable(typeof(LocalSessionRequestPayload))]
 [JsonSerializable(typeof(ApiErrorPayload))]
+[JsonSerializable(typeof(byte[]))]
 public partial class CantusJsonContext : JsonSerializerContext
 {
 }
@@ -313,6 +314,8 @@ public sealed class SignalRPlaybackClient : ISignalRPlaybackClient
     public event Action<string>? DisplayRevoked;
     public event Action? CredentialRejected;
     public event Action? DisplaysChanged;
+    public event Action<byte[]>? VuLevelsReceived;
+    public event Action<bool>? VuLevelsDemandChanged;
 
     internal void RaiseLyricsReceived(LyricsPayload payload)
     {
@@ -650,6 +653,16 @@ public sealed class SignalRPlaybackClient : ISignalRPlaybackClient
             DisplaysChanged?.Invoke();
         });
 
+        _connection.On<byte[]>("ReceiveVuLevels", bands =>
+        {
+            VuLevelsReceived?.Invoke(bands);
+        });
+
+        _connection.On<bool>("ReceiveVuLevelsDemand", hasListeners =>
+        {
+            VuLevelsDemandChanged?.Invoke(hasListeners);
+        });
+
         _connection.Reconnecting += ex =>
         {
             ConnectionStateChanged?.Invoke("Reconnecting");
@@ -898,6 +911,40 @@ public sealed class SignalRPlaybackClient : ISignalRPlaybackClient
             catch
             {
             }
+        }
+    }
+
+    public async Task SetVuMeterListeningAsync(bool isListening)
+    {
+        HubConnection? connection = _connection;
+        if (connection is null || connection.State != HubConnectionState.Connected)
+        {
+            return;
+        }
+
+        try
+        {
+            await connection.InvokeAsync("SetVuMeterListening", isListening);
+        }
+        catch
+        {
+        }
+    }
+
+    public async Task PublishVuLevelsAsync(byte[] bands)
+    {
+        HubConnection? connection = _connection;
+        if (connection is null || connection.State != HubConnectionState.Connected)
+        {
+            return;
+        }
+
+        try
+        {
+            await connection.SendAsync("PublishVuLevels", bands);
+        }
+        catch
+        {
         }
     }
 

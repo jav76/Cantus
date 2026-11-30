@@ -39,7 +39,7 @@ public sealed partial class MainPage : Page
             ResponsiveLayoutManager.Instance,
             preferences,
             lookupClient: lookupClient,
-            audioLevelSources: new PlatformAudioLevelSourceProvider(),
+            audioLevelSources: new PlatformAudioLevelSourceProvider(client),
             localPlayback: localPlayback);
         this.InitializeComponent();
         OpenPairLink();

@@ -496,6 +496,7 @@ public sealed class PlaybackHubDisplayCredentialTests : IDisposable
             _mockPairings.Object,
             _mockDisplayConnections.Object,
             Mock.Of<ILocalPlaybackIngest>(),
+            new VuLevelRelay(TimeProvider.System),
             NullLogger<PlaybackHub>.Instance)
         {
             Clients = _mockClients.Object,

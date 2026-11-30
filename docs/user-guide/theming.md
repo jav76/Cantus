@@ -65,7 +65,7 @@ Optional effects you can combine freely. **Film grain**, **Blur album background
 | **Vignette** | Darkens the window edges and leaves the centre clear. | Every theme and kiosk mode |
 | **Scanlines** | Thin, static horizontal lines, like a CRT screen. | Every theme and kiosk mode |
 | **Blur album background** | Shows a soft, blurred version of the album cover behind the lyrics instead of the sharp one, with a slightly lighter scrim. | The **Dynamic Palette** theme only |
-| **Seek bar VU meter** | Level bars above and below the seek bar, low to high frequency from left to right across the part of the track that has played. A bar only shows while its frequency is active. | The track card and the kiosk bar |
+| **Seek bar VU meter** | A smooth, mirrored waveform around the seek bar, low to high frequency from left to right across the part of the track that has played. Each frequency fades in only while it is active, and one that hits full level turns the theme's secondary accent colour for half a second, then fades back. | The track card and the kiosk bar |
 
 - Toggle them in the theme menu, below the list of themes (on small screens: overflow menu, **Theme**), or with the checkboxes under **Effects** in the **Color theme** section on the mobile **Sync & Info** tab.
 - Each effect is saved per device (browser or desktop install), like the Karaoke toggle, and is not synced to other devices. Once you switch an effect on or off, your choice is kept even if the defaults change in a later release.
@@ -74,19 +74,20 @@ Optional effects you can combine freely. **Film grain**, **Blur album background
 
 ### Seek Bar VU Meter
 
-The bars only ever show real audio: with no live source, or while the source hears nothing, the seek bar stays plain. They use the theme's accent colour. They fall flat when playback pauses, and fade out while the pointer is over a seek bar you can click, so it is clear the bar is a control. **VU meter levels** (theme menu, or the picker under **Effects** on the mobile **Sync & Info** tab) picks where the levels come from. The first line of that submenu, and the text under the picker, says whether the bars are live right now.
+The meter only ever shows real audio: with no live source, or while the source hears nothing, the seek bar stays plain. It uses the theme's accent colour. A frequency that maxes out switches to the secondary accent colour for half a second, then fades back over another half second; maxing out again restarts the hold. It falls flat when playback pauses, and fades out while the pointer is over a seek bar you can click, so it is clear the bar is a control. **VU meter levels** (theme menu, or the picker under **Effects** on the mobile **Sync & Info** tab) picks where the levels come from. The first line of that submenu, and the text under the picker, says whether the meter is live right now.
 
 | Levels | Real audio? | Where | Notes |
 | :--- | :--- | :--- | :--- |
 | **System audio** | Yes | Desktop app on Linux and Windows | The default there. Hears everything the default output plays, not just the player, and only when the music plays on this computer. Linux needs `parec` (PulseAudio or PipeWire) or `pw-record`. Re-pick it after switching outputs. |
 | **Microphone** | Yes | Browser | Hears the room, so a display reacts to speakers playing Spotify anywhere nearby. Asks for microphone access. |
 | **Tab or screen audio** | Yes | Browser (Chrome and Edge) | Pick a tab, or the whole screen on Windows and ChromeOS, and tick **Share audio**. Asks every time, so pick it again after a reload or after you stop sharing. |
-| **None** | No | Everywhere | No bars: a plain seek bar. The browser default, and the only choice where no live source exists. |
+| **Another device** | Yes | Everywhere, when connected to a server | Shows the levels of one of your desktop apps that is using **System audio**, relayed through your Cantus server. The browser default, since it asks for no permission. Works on Displays too. The bars stay plain until that desktop app is open and hears sound. |
+| **None** | No | Everywhere | No bars: a plain seek bar. The only choice when nothing else is offered. |
 
-- Spotify does not offer audio data to Cantus, so with Spotify playing on another device only **Microphone** gives real levels.
-- When a live source hears nothing (nothing playing, or the music plays elsewhere), the bars fade out until sound returns.
+- Spotify does not offer audio data to Cantus. To show real levels on a TV or phone, run the desktop app with **System audio** on the computer that plays the music and pick **Another device** on the screen, or use **Microphone** there.
+- When a live source hears nothing (nothing playing, or the music plays elsewhere), the meter fades out until sound returns.
 - Browsers only allow microphone and screen capture on HTTPS or `localhost`. Over plain HTTP on your network, only **None** is offered.
-- Audio never leaves the device: it is analysed locally and nothing is sent to the server.
+- Audio never leaves the device: it is analysed locally. Only while one of your devices shows **Another device** does a desktop app on **System audio** send its bar levels (48 numbers, about 15 times a second, about 3 KB/s) to your server, which passes them to your own devices and Displays and keeps nothing. If two desktop apps capture at once, the screens follow whichever started first.
 
 ### Where settings are saved
 

@@ -98,6 +98,7 @@ public sealed class SessionIdLogRedactionTests
                 Mock.Of<IDisplayPairingService>(),
                 Mock.Of<IDisplayConnectionTracker>(t => t.Add(It.IsAny<string>(), It.IsAny<HubCallerContext>())),
                 Mock.Of<ILocalPlaybackIngest>(),
+                new VuLevelRelay(TimeProvider.System),
                 Logger)
             {
                 Clients = clients.Object,
