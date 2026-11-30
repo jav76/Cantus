@@ -86,6 +86,15 @@ Removing a Display takes effect at once:
 
 Remove a Display you no longer use, or one you think someone else has copied. A Display token does not expire, so removing it is the only way to stop it.
 
+### Leave from the screen itself
+
+A paired screen can unpair itself, for example when you no longer want lyrics on a TV and the owner's device is not at hand.
+
+1. On the screen, find **Display** with the screen's name and "Paired display (view only)". On mobile layouts it is under the **Sync & Info** tab.
+2. Choose **Leave**, then confirm with **Leave**.
+
+The screen goes back to its signed-out view, and the Display disappears from the owner's **Displays** list as if the owner had removed it. If the server cannot be reached at that moment, the screen still forgets its token and says so; the owner may then still see it listed and can remove it there.
+
 ### Logging out removes your Displays
 
 Displays belong to your sign-in on this Cantus server, whether it is a Spotify sign-in or a Local Session. Signing out ends that sign-in on every device and removes every Display paired to it. Each screen goes back to the pairing screen the next time it reconnects. Pair them again after you sign back in.

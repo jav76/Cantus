@@ -31,6 +31,7 @@ public sealed class DisplayPairingCodePayload
 public sealed class DisplayPairingApi : IDisplayPairingApi
 {
     public const string PAIRINGS_PATH = "/api/displays/pairings";
+    public const string LEAVE_PATH = "/api/displays/self";
 
     private static readonly TimeSpan REQUEST_TIMEOUT = TimeSpan.FromSeconds(10);
     private static readonly ILogger _logger = ClientLoggingManager.CreateLogger<DisplayPairingApi>();
@@ -82,6 +83,32 @@ public sealed class DisplayPairingApi : IDisplayPairingApi
         {
             _logger.LogWarning(ex, "Display pairing request failed");
             return new DisplayPairingRequestResult(DisplayPairingRequestStatus.Failed);
+        }
+    }
+
+    public async Task<DisplayLeaveStatus> LeaveAsync(
+        string displayToken,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using HttpRequestMessage request = new(HttpMethod.Delete, $"{_client.ServerBaseUrl}{LEAVE_PATH}");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", displayToken);
+            using HttpResponseMessage response = await _http.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return DisplayLeaveStatus.Left;
+            }
+
+            _logger.LogWarning("Leaving as a Display was refused with {StatusCode}", (int)response.StatusCode);
+            return response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.NotFound
+                ? DisplayLeaveStatus.AlreadyGone
+                : DisplayLeaveStatus.Failed;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogWarning(ex, "Leaving as a Display failed");
+            return DisplayLeaveStatus.Failed;
         }
     }
 }

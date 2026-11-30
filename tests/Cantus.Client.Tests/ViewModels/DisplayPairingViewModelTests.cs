@@ -584,6 +584,84 @@ public sealed class DisplayPairingViewModelTests
             .Should().Be("https://cantus.example/?pair=K7QH2MZP");
     }
 
+    [Fact]
+    public async Task LeaveDisplay_WhilePaired_RemovesItOnTheServerAndReturnsToTheSignedOutView()
+    {
+        // Arrange
+        PairingFixture fixture = PairedFixture();
+        fixture.Api.Setup(a => a.LeaveAsync(TOKEN, It.IsAny<CancellationToken>())).ReturnsAsync(DisplayLeaveStatus.Left);
+        int endedCount = 0;
+        fixture.Pairing.DisplayEnded += () => endedCount++;
+
+        // Act
+        DisplayLeaveStatus? status = await fixture.Pairing.LeaveDisplayAsync();
+
+        // Assert
+        status.Should().Be(DisplayLeaveStatus.Left);
+        fixture.Api.Verify(a => a.LeaveAsync(TOKEN, It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Pairing.IsDisplay.Should().BeFalse();
+        fixture.Pairing.State.Should().Be(DisplayPairingState.Unpaired);
+        fixture.Pairing.PairingScreenVisibility.Should().Be(Visibility.Collapsed, "leaving is not asking to pair again");
+        fixture.Pairing.StatusMessage.Should().BeEmpty();
+        new DisplayCredentialStore(fixture.Store).Load().Should().BeNull();
+        fixture.Client.Object.DisplayToken.Should().BeNull();
+        fixture.Client.Verify(c => c.ReconnectWithDisplayTokenAsync(null), Times.Once);
+        endedCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task LeaveDisplay_RevokeEchoedWhileLeaving_IsNotReportedAsTheOwnerRemovingIt()
+    {
+        // Arrange
+        PairingFixture fixture = PairedFixture();
+        fixture.Api
+            .Setup(a => a.LeaveAsync(TOKEN, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                fixture.Pairing.ApplyDisplayRevoked("display-1");
+                return DisplayLeaveStatus.Left;
+            });
+
+        // Act
+        await fixture.Pairing.LeaveDisplayAsync();
+
+        // Assert
+        fixture.Pairing.StatusMessage.Should().NotBe(DisplayPairingViewModel.REVOKED_MESSAGE);
+        fixture.Pairing.State.Should().Be(DisplayPairingState.Unpaired);
+        fixture.Client.Verify(c => c.ReconnectWithDisplayTokenAsync(null), Times.Once);
+    }
+
+    [Fact]
+    public async Task LeaveDisplay_ServerUnreachable_StillLeavesAndReportsIt()
+    {
+        // Arrange
+        PairingFixture fixture = PairedFixture();
+        fixture.Api.Setup(a => a.LeaveAsync(TOKEN, It.IsAny<CancellationToken>())).ReturnsAsync(DisplayLeaveStatus.Failed);
+
+        // Act
+        DisplayLeaveStatus? status = await fixture.Pairing.LeaveDisplayAsync();
+
+        // Assert
+        status.Should().Be(DisplayLeaveStatus.Failed);
+        fixture.Pairing.IsDisplay.Should().BeFalse();
+        new DisplayCredentialStore(fixture.Store).Load().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task LeaveDisplay_WhenNotADisplay_DoesNothing()
+    {
+        // Arrange
+        PairingFixture fixture = new();
+
+        // Act
+        DisplayLeaveStatus? status = await fixture.Pairing.LeaveDisplayAsync();
+
+        // Assert
+        status.Should().BeNull();
+        fixture.Api.Verify(a => a.LeaveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        fixture.Client.Verify(c => c.ReconnectWithDisplayTokenAsync(It.IsAny<string?>()), Times.Never);
+    }
+
     private static void AssertDisplayVisibilities(DisplayPairingViewModel pairing)
     {
         pairing.CanControlPlayback.Should().BeFalse();

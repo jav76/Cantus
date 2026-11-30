@@ -23,6 +23,7 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
     public const string PAIR_QUERY_PARAMETER = "pair";
 
     public const string REVOKED_MESSAGE = "This display was removed by its owner. Pair it again to keep showing lyrics.";
+    public const string LEAVE_FAILED_MESSAGE = "This screen is no longer a display, but the server could not be reached. Its owner may still see it listed and can remove it there.";
     public const string REJECTED_MESSAGE = "This display's pairing is no longer valid. Pair it again to keep showing lyrics.";
     public const string RATE_LIMITED_MESSAGE = "Too many pairing requests. Trying again shortly.";
     public const string UNAVAILABLE_MESSAGE = "The server has too many pending pairings. Trying again shortly.";
@@ -59,6 +60,7 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
     private long _codeDeadlineTimestamp;
     private ITimer? _timer;
     private int _requestGeneration;
+    private bool _isLeaving;
 
     public DisplayPairingViewModel(
         ISignalRPlaybackClient client,
@@ -254,10 +256,46 @@ public sealed class DisplayPairingViewModel : INotifyPropertyChanged
         _ = _client.ReconnectWithDisplayTokenAsync(pairing.Token);
     }
 
+    /// <summary>
+    /// Unpairs this screen at its own request: the server removes the Display, then the token is
+    /// discarded and the app returns to its signed-out view. The token is discarded even when the
+    /// server cannot be reached, so a screen can always leave; the result is then
+    /// <see cref="DisplayLeaveStatus.Failed"/> and the owner may still see it listed.
+    /// </summary>
+    public async Task<DisplayLeaveStatus?> LeaveDisplayAsync()
+    {
+        string? token = _client.DisplayToken ?? _credentials.Load()?.Token;
+        if (!IsDisplay || _isLeaving)
+        {
+            return null;
+        }
+
+        _isLeaving = true;
+        try
+        {
+            DisplayLeaveStatus status = string.IsNullOrWhiteSpace(token)
+                ? DisplayLeaveStatus.AlreadyGone
+                : await _api.LeaveAsync(token);
+            StopTimer();
+            ForgetCredential();
+            SetError(null);
+            SetNotice(null);
+            State = DisplayPairingState.Unpaired;
+            DisplayEnded?.Invoke();
+            await _client.ReconnectWithDisplayTokenAsync(null);
+            return status;
+        }
+        finally
+        {
+            _isLeaving = false;
+        }
+    }
+
     /// <summary>Takes a revoke for this Display: the token is discarded and the pairing screen returns.</summary>
     public void ApplyDisplayRevoked(string? displayId)
     {
-        if (!IsDisplay)
+        // Leaving revokes this Display on the server, which echoes the revoke back to it.
+        if (!IsDisplay || _isLeaving)
         {
             return;
         }

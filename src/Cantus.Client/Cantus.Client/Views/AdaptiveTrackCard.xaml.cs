@@ -172,6 +172,11 @@ public sealed partial class AdaptiveTrackCard : UserControl
         if (Timing is not null) await Timing.NudgeOffsetAsync(500);
     }
 
+    private async void OnLeaveDisplayClicked(object sender, RoutedEventArgs e)
+    {
+        await DisplayLeave.ConfirmAndLeaveAsync(Pairing, XamlRoot);
+    }
+
     private async void OnWrongLyricsClicked(object sender, RoutedEventArgs e)
     {
         if (LyricsPicker is not null)

@@ -20,7 +20,7 @@ A Display (a paired screen) holds a view-only Display token instead of a Session
 
 The server stores only a SHA-256 hash of each token. A revoked or unknown token is treated as no credential.
 
-A Display token is rejected with `403 Forbidden` by every owner-only endpoint: `GET /api/auth/me`, `GET /api/auth/sessions`, `DELETE /api/auth/sessions/{userId}`, `POST /api/auth/logout`, `GET /api/lyrics/{trackId}/candidates`, `POST /api/lyrics/{trackId}/override`, `POST /api/lyrics/offset`, `POST /api/lookup/search`, `POST /api/lookup/play`, and every [Display endpoint](#display-endpoints) except `POST /api/displays/pairings`. Nothing is changed or revoked.
+A Display token is rejected with `403 Forbidden` by every owner-only endpoint: `GET /api/auth/me`, `GET /api/auth/sessions`, `DELETE /api/auth/sessions/{userId}`, `POST /api/auth/logout`, `GET /api/lyrics/{trackId}/candidates`, `POST /api/lyrics/{trackId}/override`, `POST /api/lyrics/offset`, `POST /api/lookup/search`, `POST /api/lookup/play`, and every [Display endpoint](#display-endpoints) except `POST /api/displays/pairings` and [`DELETE /api/displays/self`](#delete-apidisplaysself). Nothing is changed or revoked.
 
 ---
 
@@ -316,7 +316,9 @@ A Display is paired in three steps:
 
 The Cantus client's pairing screen shows the code and a QR of the approval link `<server base URL>/?pair=<CODE>`, the app's own address with the code in the `pair` query parameter. Opening the link in the web app shows the owner's approval prompt with the code filled in; it asks for the Display's name and calls `POST /api/displays/pairings/approve`. The client's **Displays** card lists, renames and revokes Displays with the endpoints below.
 
-After an approve, rename or revoke, and when a Display connects, the server sends [`ReceiveDisplaysChanged`](signalr-api.md#receivedisplayschanged) to the owner's Session connections, so a client that shows the list fetches `GET /api/displays` again. Changes made on another device show at once.
+A paired screen can also remove itself with `DELETE /api/displays/self` (the client's **Leave** button).
+
+After an approve, rename, revoke or leave, and when a Display connects, the server sends [`ReceiveDisplaysChanged`](signalr-api.md#receivedisplayschanged) to the owner's Session connections, so a client that shows the list fetches `GET /api/displays` again. Changes made on another device show at once.
 
 Pending pairings live in server memory, so a restart drops them. Codes are 8 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no `0`, `O`, `1`, `I` or `L`), single-use, and expire after 5 minutes. A connection has at most one pending code: a new request replaces the old one, and disconnecting cancels it. Lengths, lifetimes and limits are set under [`DisplayPairing`](configuration.md#display-pairing-displaypairing).
 
@@ -393,6 +395,17 @@ Renames one of the caller's Displays. Requires the caller's [session credential]
 - **Response `400 Bad Request`**: the name is empty or longer than 64 characters.
 - **Response `401 Unauthorized`** / **`403 Forbidden`**: as for approve.
 - **Response `404 Not Found`**: the caller has no Display with that id.
+
+---
+
+### `DELETE /api/displays/self`
+Removes the calling Display, so a paired screen can unpair itself. Requires the Display's own [Display token](#display-token); the route takes no id.
+
+The outcome is the same as its owner [revoking it](#delete-apidisplaysdisplayid): the token stops working, each of its live hub connections receives [`ReceiveDisplayRevoked`](signalr-api.md#receivedisplayrevoked) and is closed, and the owner's Session connections get [`ReceiveDisplaysChanged`](signalr-api.md#receivedisplayschanged). The owner's Session and other Displays are untouched.
+
+- **Response `204 No Content`**
+- **Response `401 Unauthorized`**: no credential, or the token was already revoked.
+- **Response `403 Forbidden`**: the caller is a Session, not a Display.
 
 ---
 
