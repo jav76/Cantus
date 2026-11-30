@@ -2,7 +2,7 @@
 
 - **Project**: `Cantus`
 - **Quality Gate**: **OK**
-- **Generated (UTC)**: `2026-11-30T19:28:56Z`
+- **Generated (UTC)**: `2026-11-30T22:41:47Z`
 - **Repository**: https://github.com/jav76/Cantus
 - **Public Dashboard**: https://jav76.github.io/Cantus/
 
@@ -11,12 +11,12 @@
 | Quality Gate | OK |
 | Reliability Rating / Issues | A (0) |
 | Security Rating / Issues | A (0) |
-| Maintainability Rating / Issues | A (2641) |
+| Maintainability Rating / Issues | A (2718) |
 | Coverage | 74.6% |
-| Duplicated Lines | 0.4% |
-| Lines of Code (NCLOC) | 36.7k |
-| Technical Debt | 3h9min |
-| Open Issues (total) | 2641 |
+| Duplicated Lines | 0.5% |
+| Lines of Code (NCLOC) | 37.4k |
+| Technical Debt | 3h15min |
+| Open Issues (total) | 2718 |
 | Open Security Hotspots | 0 |
 | SARIF Exported Findings | 0 |
 
@@ -24,8 +24,8 @@
 
 | Metric | Status | Actual | Threshold |
 | :--- | :--- | :--- | :--- |
-| `new_coverage` | OK | 73.3 | LT 50 |
-| `new_duplicated_lines_density` | OK | 0.0 | GT 5 |
+| `new_coverage` | OK | 73.4 | LT 50 |
+| `new_duplicated_lines_density` | OK | 0.03599 | GT 5 |
 | `new_software_quality_reliability_rating` | OK | 1 | GT 2 |
 | `new_software_quality_security_rating` | OK | 1 | GT 2 |
 
@@ -34,8 +34,9 @@
 | Kind | Severity | Rule | Location | Message |
 | :--- | :--- | :--- | :--- | :--- |
 | Issue | CRITICAL/HIGH | `python:S3776` | `scripts/generate_icons.py:119` | Refactor this function to reduce its Cognitive Complexity from 18 to the 15 allowed. |
+| Issue | MAJOR/MEDIUM | `csharpsquid:S3776` | `src/Cantus.Server/Hubs/PlaybackHub.cs:53` | Refactor this method to reduce its Cognitive Complexity from 26 to the 25 allowed. |
 | Issue | MAJOR/MEDIUM | `csharpsquid:S3776` | `src/Cantus.Server/BackgroundServices/ActiveUsersPlaybackMonitor.cs:146` | Refactor this method to reduce its Cognitive Complexity from 73 to the 25 allowed. |
-| Issue | MAJOR/MEDIUM | `csharpsquid:S3776` | `src/Cantus.Client/Cantus.Client/ViewModels/LyricsViewModel.cs:980` | Refactor this method to reduce its Cognitive Complexity from 29 to the 25 allowed. |
+| Issue | MAJOR/MEDIUM | `csharpsquid:S3776` | `src/Cantus.Client/Cantus.Client/ViewModels/LyricsViewModel.cs:981` | Refactor this method to reduce its Cognitive Complexity from 29 to the 25 allowed. |
 | Issue | MAJOR/MEDIUM | `csharpsquid:S3776` | `src/Cantus.Infrastructure/Lyrics/Lookup/SongLookupService.cs:161` | Refactor this method to reduce its Cognitive Complexity from 28 to the 25 allowed. |
 | Issue | MAJOR/MEDIUM | `csharpsquid:S3776` | `src/Cantus.Core/Search/SmithWatermanAligner.cs:19` | Refactor this method to reduce its Cognitive Complexity from 26 to the 25 allowed. |
 | Issue | MAJOR/MEDIUM | `csharpsquid:S3776` | `src/Cantus.Server/Program.cs` | Refactor this top-level file to reduce its Cognitive Complexity from 28 to the 25 allowed. |
