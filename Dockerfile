@@ -53,6 +53,7 @@ ARG COMMIT_SHA=""
 # Publish ASP.NET Core Web API / SignalR Host
 RUN dotnet publish src/Cantus.Server/Cantus.Server.csproj \
     -c Release \
+    -p:DebugType=embedded \
     -p:Version=${APP_VERSION} \
     -p:SourceRevisionId=${COMMIT_SHA} \
     -o /app/server_publish
