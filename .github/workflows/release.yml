@@ -477,6 +477,7 @@ jobs:
           -r "$RID"
           -c Release
           -p:PublishSingleFile=true
+          -p:DebugType=embedded
           -p:Version="$VERSION"
           -p:SourceRevisionId="$GITHUB_SHA"
           --self-contained true
