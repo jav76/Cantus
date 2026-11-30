@@ -166,9 +166,19 @@ jobs:
     name: Build Desktop Client (${{ matrix.name }})
     needs: [prepare]
     runs-on: ${{ matrix.os }}
+    # The Azure signing identity trusts only this environment's OIDC subject, so tags need
+    # no per-tag federated credential. deployment: false keeps it out of deployment history.
+    # This repo emits immutable subjects: repo:jav76@70246132/Cantus@1343882342:environment:signing
+    environment:
+      name: signing
+      deployment: false
     # contents: write uploads the packages to the draft release.
+    # id-token: write lets azure/login exchange the OIDC token for the signing identity.
     permissions:
       contents: write
+      id-token: write
+    env:
+      SIGN_WINDOWS: ${{ matrix.rid == 'win-x64' && vars.ARTIFACT_SIGNING_ACCOUNT != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -206,6 +216,77 @@ jobs:
           SOURCE_REVISION_ID: ${{ github.sha }}
         run: ./packaging/publish-desktop.sh "$RID" "$VERSION" ./publish
 
+      # Signed before packaging so the zip, the installer payload and SHA256SUMS all
+      # carry the signed executables. The bundled dotnet/ runtime is already Microsoft-signed.
+      - name: Azure Login (Artifact Signing)
+        if: env.SIGN_WINDOWS == 'true'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Windows Executables
+        if: env.SIGN_WINDOWS == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: |
+            ${{ github.workspace }}\publish\Cantus.exe
+            ${{ github.workspace }}\publish\server\Cantus.Server.exe
+          # v2.0.0 still defaults to caching the signing tools, and caches are not a trust boundary.
+          cache-dependencies: false
+
+      # Inno Setup must sign Setup and its uninstaller itself while compiling (a post-signed
+      # Setup leaves its temporary self-copies unsigned), so ISCC gets SignTool plus the
+      # Artifact Signing dlib rather than the action.
+      - name: Prepare Inno Setup Sign Tool
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        env:
+          CLIENT_VERSION: '1.0.128'
+          CLIENT_SHA512: mPBqaR9Pwvoi8Z3PhVZzPphgf775GjEsRTubB5jMkIja4KyzbjibVSoRtNIyAyR4W4VBwrUQkackwFvF31y/lQ==
+          SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'artifact-signing'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+
+          $pkg = Join-Path $root 'client.zip'
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/$env:CLIENT_VERSION/microsoft.artifactsigning.client.$env:CLIENT_VERSION.nupkg" -OutFile $pkg
+          $hash = [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes($pkg)))
+          if ($hash -ne $env:CLIENT_SHA512) { throw "Microsoft.ArtifactSigning.Client $env:CLIENT_VERSION hash mismatch: $hash" }
+          Expand-Archive -Path $pkg -DestinationPath (Join-Path $root 'client')
+          $dlib = Join-Path $root 'client\bin\x64\Azure.CodeSigning.Dlib.dll'
+          if (-not (Test-Path $dlib)) { throw "Dlib not found at $dlib" }
+
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $signtool) { throw 'signtool.exe not found in the Windows SDK' }
+          Write-Host "Using $($signtool.FullName)"
+
+          # azure/login left an Azure CLI session; skipping the other credential types avoids
+          # slow managed-identity probes on hosted runners.
+          $metadata = Join-Path $root 'metadata.json'
+          @{
+            Endpoint = $env:SIGNING_ENDPOINT
+            CodeSigningAccountName = $env:SIGNING_ACCOUNT
+            CertificateProfileName = $env:SIGNING_PROFILE
+            ExcludeCredentials = @(
+              'EnvironmentCredential', 'WorkloadIdentityCredential', 'ManagedIdentityCredential',
+              'SharedTokenCacheCredential', 'VisualStudioCredential', 'VisualStudioCodeCredential',
+              'AzurePowerShellCredential', 'AzureDeveloperCliCredential', 'InteractiveBrowserCredential'
+            )
+          } | ConvertTo-Json | Set-Content -Path $metadata -Encoding utf8
+
+          "SIGNTOOL_PATH=$($signtool.FullName)" >> $env:GITHUB_ENV
+          "SIGNING_DLIB_PATH=$dlib" >> $env:GITHUB_ENV
+          "SIGNING_METADATA_PATH=$metadata" >> $env:GITHUB_ENV
+
       - name: Package Linux Artifacts
         if: runner.os == 'Linux'
         shell: bash
@@ -231,7 +312,38 @@ jobs:
             choco install innosetup --yes --no-progress
             $isccPath = "C:\Program Files (x86)\Inno Setup 6\iscc.exe"
           }
-          & $isccPath /DSourceDir="$((Get-Location).Path)\publish" /DMyAppVersion="$env:VERSION" /O"$((Get-Location).Path)\artifacts" packaging\windows\installer.iss
+          $isccArgs = @(
+            "/DSourceDir=$((Get-Location).Path)\publish",
+            "/DMyAppVersion=$env:VERSION",
+            "/O$((Get-Location).Path)\artifacts"
+          )
+          if ($env:SIGN_WINDOWS -eq 'true') {
+            # Single-quoted so PowerShell leaves Inno's $q (quote) and $f (file) macros alone.
+            $signCommand = '$q{0}$q sign /v /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 /dlib $q{1}$q /dmdf $q{2}$q $f' -f `
+              $env:SIGNTOOL_PATH, $env:SIGNING_DLIB_PATH, $env:SIGNING_METADATA_PATH
+            $isccArgs += '/DUseSignTool', "/Sazsign=$signCommand"
+          }
+          & $isccPath @isccArgs packaging\windows\installer.iss
+
+      - name: Verify Windows Signatures
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @('publish/Cantus.exe', 'publish/server/Cantus.Server.exe') +
+            (Get-ChildItem artifacts -Filter '*.exe' | ForEach-Object FullName)
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f
+            Write-Host "$f : $($sig.Status) ($($sig.SignerCertificate.Subject))"
+            if ($sig.Status -ne 'Valid') { throw "$f signature is $($sig.Status)" }
+            # Artifact Signing certificates last 72 hours; only the timestamp keeps the signature valid after that.
+            if (-not $sig.TimeStamperCertificate) { throw "$f signature has no timestamp" }
+          }
+
+      - name: Warn About Unsigned Windows Build
+        if: matrix.rid == 'win-x64' && env.SIGN_WINDOWS != 'true'
+        shell: bash
+        run: echo "::warning::ARTIFACT_SIGNING_ACCOUNT is not set on the 'signing' environment; Windows packages are unsigned."
 
       - name: Package macOS Artifacts
         if: runner.os == 'macOS'
@@ -281,9 +393,16 @@ jobs:
     name: Build Server Binary (${{ matrix.name }})
     needs: [prepare]
     runs-on: ${{ matrix.os }}
+    environment:
+      name: signing
+      deployment: false
     # contents: write uploads the packages to the draft release.
+    # id-token: write lets azure/login exchange the OIDC token for the signing identity.
     permissions:
       contents: write
+      id-token: write
+    env:
+      SIGN_WINDOWS: ${{ matrix.rid == 'win-x64' && vars.ARTIFACT_SIGNING_ACCOUNT != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -351,6 +470,39 @@ jobs:
         run: |
           mkdir -p ./server_dist/wwwroot
           cp -r ./wasm_dist/wwwroot/* ./server_dist/wwwroot/
+
+      - name: Azure Login (Artifact Signing)
+        if: env.SIGN_WINDOWS == 'true'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Windows Server Executable
+        if: env.SIGN_WINDOWS == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\server_dist\Cantus.Server.exe
+          # v2.0.0 still defaults to caching the signing tools, and caches are not a trust boundary.
+          cache-dependencies: false
+
+      - name: Verify Windows Signature
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature server_dist/Cantus.Server.exe
+          Write-Host "Cantus.Server.exe : $($sig.Status) ($($sig.SignerCertificate.Subject))"
+          if ($sig.Status -ne 'Valid') { throw "Cantus.Server.exe signature is $($sig.Status)" }
+          if (-not $sig.TimeStamperCertificate) { throw 'Cantus.Server.exe signature has no timestamp' }
+
+      - name: Warn About Unsigned Windows Build
+        if: matrix.rid == 'win-x64' && env.SIGN_WINDOWS != 'true'
+        shell: bash
+        run: echo "::warning::ARTIFACT_SIGNING_ACCOUNT is not set on the 'signing' environment; Cantus.Server.exe is unsigned."
 
       - name: Archive Server Package (Linux / macOS)
         if: runner.os != 'Windows'

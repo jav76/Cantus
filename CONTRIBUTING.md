@@ -61,6 +61,7 @@ Cantus adheres to strict C# conventions:
 - A release is cut by pushing a SemVer tag such as `v0.2.0-beta.1`. The release workflow strips the leading `v` and passes the rest as `-p:Version` (and `APP_VERSION` for the Docker image), so release builds report exactly the tag's version.
 - A tag with a pre-release suffix (`-beta.1`, `-rc.1`) is published as a pre-release.
 - After a release, raise the default in `Directory.Build.props` to the next planned version with a `-dev` suffix.
+- Windows builds are signed with Azure Artifact Signing when the `signing` environment is configured. It needs the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and the variables `ARTIFACT_SIGNING_ENDPOINT`, `ARTIFACT_SIGNING_ACCOUNT` and `ARTIFACT_SIGNING_PROFILE`. The Azure app's federated credential trusts that environment's OIDC subject, and the app needs the Artifact Signing Certificate Profile Signer role on the profile. Without `ARTIFACT_SIGNING_ACCOUNT` the release still runs, and warns that the Windows packages are unsigned.
 
 ---
 
