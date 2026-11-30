@@ -28,6 +28,8 @@ internal static class ServerSettingsEntry
     private static readonly SolidColorBrush _reachableBrush = new(ColorHelper.FromArgb(0xFF, 0x10, 0xB9, 0x81));
     private static readonly SolidColorBrush _warningBrush = new(ColorHelper.FromArgb(0xFF, 0xF5, 0x9E, 0x0B));
 
+    public static Brush WarningBrush => _warningBrush;
+
     public static Visibility SectionVisibility =>
 #if __WASM__
         Visibility.Collapsed;

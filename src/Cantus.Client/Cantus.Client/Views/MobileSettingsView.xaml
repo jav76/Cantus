@@ -84,7 +84,7 @@
                             <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind GetRttText(ViewModel.RttMs), Mode=OneWay}" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" FontSize="12" />
 
                             <TextBlock Grid.Row="2" Grid.Column="0" Text="Clock Skew:" Foreground="{x:Bind Theme.TextMutedBrush, Mode=OneWay}" FontSize="12" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind GetSkewText(ViewModel.ClockSkewMs), Mode=OneWay}" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" FontSize="12" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind GetSkewText(ViewModel.ClockSkewMs), Mode=OneWay}" Foreground="{x:Bind GetSkewBrush(ViewModel.ClockSkewMs, Theme.TextSecondaryBrush), Mode=OneWay}" FontSize="12" />
                         </Grid>
                     </StackPanel>
 

@@ -23,12 +23,13 @@
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Transport:" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" FontSize="13" />
                     <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.TransportType, Mode=OneWay}" Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}" FontSize="13" />
 
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="RTT / NTP Skew:" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" FontSize="13" />
-                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind GetLatencySkewText(ViewModel.RttMs, ViewModel.ClockSkewMs), Mode=OneWay}" Foreground="{x:Bind Theme.PrimaryAccentBrush, Mode=OneWay}" FontFamily="{StaticResource CantusTextSemiBoldFontFamily}" FontSize="13" />
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="RTT / Clock Skew:" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" FontSize="13" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind GetLatencySkewText(ViewModel.RttMs, ViewModel.ClockSkewMs), Mode=OneWay}" Foreground="{x:Bind GetSkewBrush(ViewModel.ClockSkewMs, Theme.PrimaryAccentBrush), Mode=OneWay}" FontFamily="{StaticResource CantusTextSemiBoldFontFamily}" FontSize="13" />
 
                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Latency Compensation:" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" FontSize="13" />
                     <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind Timing.CalibrationText, Mode=OneWay}" Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}" FontSize="13" />
                 </Grid>
+                <TextBlock Text="{x:Bind GetSkewWarning(ViewModel.ClockSkewMs), Mode=OneWay}" Visibility="{x:Bind GetSkewWarningVisibility(ViewModel.ClockSkewMs), Mode=OneWay}" Foreground="{x:Bind GetSkewBrush(ViewModel.ClockSkewMs, Theme.TextSecondaryBrush), Mode=OneWay}" FontSize="12" TextWrapping="Wrap" />
             </StackPanel>
         </Border>
 
