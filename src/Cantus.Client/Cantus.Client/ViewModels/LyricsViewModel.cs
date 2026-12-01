@@ -59,6 +59,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     internal const string NO_DEVICE = "No Device";
     internal const string INSTRUMENTAL_TITLE = "Instrumental";
     internal const string INSTRUMENTAL_SUBTITLE = "This track has no lyrics.";
+    internal const string VISUALIZER_CAPTION_SEPARATOR = " · ";
 
     private string _currentTitle = "No Track Playing";
     private string _currentArtist = SPOTIFY_NO_TRACK_HINT;
@@ -70,6 +71,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     private string _progressText = "00:00";
     private string _totalDurationText = "00:00";
     private bool _hasLyrics;
+    private bool _isStageCleared;
     private bool _isInstrumental;
     private bool _isInstrumentalBreak;
     private string _instrumentalBreakText = string.Empty;
@@ -83,6 +85,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     private readonly AmbientBackdrop<Microsoft.UI.Xaml.Media.ImageSource> _ambientBackdrop;
     private readonly VisualEffectsViewModel _effects;
     private readonly VuMeterViewModel _vuMeter;
+    private readonly VisualizerViewModel _visualizer;
     private const int THEME_TOAST_DURATION_MS = 2000;
     private readonly DispatcherTimer _themeToastTimer;
     private string _themeToastText = string.Empty;
@@ -95,6 +98,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     public SessionViewModel Session => _session;
     public VisualEffectsViewModel Effects => _effects;
     public VuMeterViewModel VuMeter => _vuMeter;
+    public VisualizerViewModel Visualizer => _visualizer;
     public DisplayPairingViewModel Pairing => _pairing;
     public LyricsPickerViewModel LyricsPicker => _lyricsPicker;
     public SongLookupViewModel Lookup => _lookup;
@@ -280,6 +284,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(AutoScrollToggleVisibility));
                 OnPropertyChanged(nameof(KaraokeToggleVisibility));
                 OnPropertyChanged(nameof(ResumeAutoScrollVisibility));
+                UpdateVisualizerStage();
             }
         }
     }
@@ -332,6 +337,107 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(EmptyStateTitle));
         OnPropertyChanged(nameof(EmptyStateSubtitle));
+        UpdateVisualizerStage();
+    }
+
+    /// <summary>The visualizer belongs on the stage only while a track without lyrics is on it.</summary>
+    private void UpdateVisualizerStage()
+    {
+        _visualizer.SetStage(IsVisualizerStage, _transport.PlaybackState?.CurrentTrack?.Id);
+        NotifyVisualizerProperties();
+    }
+
+    /// <summary>
+    /// A Session that ends without a logout keeps the transport's last poll, so the track it
+    /// names is no longer on the stage until the next playback state arrives.
+    /// </summary>
+    private bool IsVisualizerStage =>
+        !_isStageCleared && _transport.PlaybackState?.CurrentTrack is not null && !HasLyrics;
+
+    /// <summary>Whether the listener wants the visualizer on tracks without lyrics. Saved as soon as it changes.</summary>
+    public bool IsVisualizerEnabled
+    {
+        get => _visualizer.IsEnabled;
+        set
+        {
+            if (_visualizer.IsEnabled != value)
+            {
+                _preferences.IsVisualizerEnabled = value;
+                _visualizer.IsEnabled = value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The toggle is offered exactly where the visualizer can show: a track without lyrics, on a head that can paint it.
+    /// </summary>
+    public Visibility VisualizerToggleVisibility =>
+        IsVisualizerStage && _visualizer.IsRenderingSupported ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility VisualizerStyleToggleVisibility =>
+        IsVisualizerStage && _visualizer.IsRenderingSupported && IsVisualizerEnabled
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    public string VisualizerStyleText => _visualizer.Style.GetDisplayName();
+
+    public Visibility VisualizerSurfaceVisibility =>
+        _visualizer.IsCanvasActive ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility VisualizerCaptionVisibility => VisualizerSurfaceVisibility;
+
+    /// <summary>What the placeholder would have said, and where the levels come from.</summary>
+    public string VisualizerCaptionText => $"{EmptyStateTitle}{VISUALIZER_CAPTION_SEPARATOR}{_visualizer.SourceName}";
+
+    /// <summary>The placeholder gives way to the canvas only while real audio is drawing on it.</summary>
+    public Visibility EmptyStateVisibility =>
+        !HasLyrics && !_visualizer.IsCanvasActive ? Visibility.Visible : Visibility.Collapsed;
+
+    public string VisualizerHintText => _visualizer.HintText;
+
+    public Visibility VisualizerHintVisibility =>
+        _visualizer.HintText.Length > 0 && !_visualizer.IsCanvasActive ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility VisualizerSourcePickerVisibility =>
+        _visualizer.CanPickSource && !_visualizer.IsCanvasActive ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>
+    /// Turning the visualizer on is a click, which is what a browser share needs to start:
+    /// a source that was waiting for one is started from it.
+    /// </summary>
+    public void ToggleVisualizer()
+    {
+        IsVisualizerEnabled = !IsVisualizerEnabled;
+        if (IsVisualizerEnabled && _vuMeter.Feed.StartResult == AudioLevelSourceStartResult.NeedsUserAction)
+        {
+            _vuMeter.SelectSource(_vuMeter.SelectedSource);
+        }
+    }
+
+    public void CycleVisualizerStyle() => _visualizer.CycleStyle();
+
+    private void OnVisualizerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(VisualizerViewModel.IsEnabled))
+        {
+            OnPropertyChanged(nameof(IsVisualizerEnabled));
+        }
+
+        NotifyVisualizerProperties();
+    }
+
+    private void NotifyVisualizerProperties()
+    {
+        OnPropertyChanged(nameof(VisualizerToggleVisibility));
+        OnPropertyChanged(nameof(VisualizerStyleToggleVisibility));
+        OnPropertyChanged(nameof(VisualizerStyleText));
+        OnPropertyChanged(nameof(VisualizerSurfaceVisibility));
+        OnPropertyChanged(nameof(VisualizerCaptionVisibility));
+        OnPropertyChanged(nameof(VisualizerCaptionText));
+        OnPropertyChanged(nameof(EmptyStateVisibility));
+        OnPropertyChanged(nameof(VisualizerHintText));
+        OnPropertyChanged(nameof(VisualizerHintVisibility));
+        OnPropertyChanged(nameof(VisualizerSourcePickerVisibility));
     }
 
     public bool IsInstrumental
@@ -549,6 +655,13 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             audioLevelSources,
             ClientLoggingManager.CreateLogger<VuMeterViewModel>(),
             new VuLevelPublisher(client));
+        _visualizer = new VisualizerViewModel(
+            _vuMeter.Feed,
+            _preferences,
+            ClientLoggingManager.CreateLogger<VisualizerViewModel>());
+        _visualizer.IsEnabled = _preferences.IsVisualizerEnabled;
+        _visualizer.SetPalette(_themeManager.ActivePalette);
+        _visualizer.PropertyChanged += OnVisualizerPropertyChanged;
         _ambientBackdrop = new AmbientBackdrop<Microsoft.UI.Xaml.Media.ImageSource>(
             CreateSharpBackdrop,
             CreateBlurredBackdropAsync,
@@ -597,11 +710,13 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             RunOnUIThread);
         _pairing.DisplayEnded += () => ClearPlayback(resetTransport: true);
         _effects.ApplyDeviceRole(_pairing.IsDisplay);
+        _visualizer.ApplyDeviceRole(_pairing.IsDisplay);
         _pairing.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(DisplayPairingViewModel.IsDisplay))
             {
                 _effects.ApplyDeviceRole(_pairing.IsDisplay);
+                _visualizer.ApplyDeviceRole(_pairing.IsDisplay);
             }
         };
 
@@ -647,6 +762,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             Interval = TimeSpan.FromMilliseconds(THEME_TOAST_DURATION_MS)
         };
         _themeToastTimer.Tick += (s, e) => HideThemeToast();
+        UpdateVisualizerStage();
     }
 
     private void RunOnUIThread(Action action)
@@ -727,6 +843,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     {
         ApplyProgressColor(palette);
         UpdateAmbientBackground();
+        _visualizer.SetPalette(palette);
     }
 
     private void ApplyProgressColor(ColorPalette palette)
@@ -831,6 +948,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
 
         long localNow = _transport.GetServerNowMs();
         state = _transport.ApplyServerState(state, localNow);
+        _isStageCleared = false;
         RttMs = _client.RttMs;
         ClockSkewMs = _client.ClockOffsetMs;
         TransportType = _client.TransportType;
@@ -1088,6 +1206,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         {
             _transport.Reset();
         }
+        _isStageCleared = true;
         _lastLyrics = null;
         LyricLines.Clear();
         HasLyrics = false;
@@ -1102,6 +1221,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasSyncedLyrics));
         OnPropertyChanged(nameof(HasPlainLyrics));
         OnPropertyChanged(nameof(ModeToggleVisibility));
+        UpdateVisualizerStage();
     }
 
     /// <summary>A local player's name is the device; a Local Session never falls back to "Spotify".</summary>
@@ -1170,7 +1290,9 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             ProgressText = "00:00";
             TotalDurationText = "00:00";
             IsInstrumentalBreak = false;
-            _vuMeter.Update(Environment.TickCount64, isPlaying: false);
+            long idleNow = Environment.TickCount64;
+            _vuMeter.Update(idleNow, isPlaying: false);
+            _visualizer.Update(idleNow);
             return;
         }
 
@@ -1187,7 +1309,9 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         ProgressFraction = (double)currentWithOffset / durationMs;
         ProgressText = FormatTime(currentWithOffset);
         TotalDurationText = FormatTime(durationMs);
-        _vuMeter.Update(Environment.TickCount64, state.IsPlaying);
+        long now = Environment.TickCount64;
+        _vuMeter.Update(now, state.IsPlaying);
+        _visualizer.Update(now);
 
         UpdateActiveLyricLine(currentWithOffset);
     }

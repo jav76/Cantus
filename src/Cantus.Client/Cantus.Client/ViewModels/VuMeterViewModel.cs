@@ -2,12 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using System.Threading.Tasks;
 using Cantus.Client.Models;
 using Cantus.Client.Services;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Xaml;
 using Windows.UI;
 
@@ -17,21 +15,21 @@ namespace Cantus.Client.ViewModels;
 /// Levels for the seek bar VU meter. The playback clock calls
 /// <see cref="Update"/> every frame; it produces new levels at most every
 /// <see cref="FRAME_INTERVAL_MS"/> and raises <see cref="LevelsUpdated"/>.
-/// Levels only ever come from the selected live source while it hears sound;
+/// Levels only ever come from <see cref="Feed"/> while its source hears sound;
 /// without one the bars fall to rest and the seek bar stays plain.
 /// Levels also fall to rest when playback pauses or while the pointer is over
 /// the seek bar, and stop updating entirely once at rest.
 /// </summary>
 public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
 {
-    public const int BAND_COUNT = 48;
-    public const long FRAME_INTERVAL_MS = 33;
+    public const int BAND_COUNT = AudioLevelFeed.BAND_COUNT;
+    public const long FRAME_INTERVAL_MS = AudioLevelFeed.FRAME_INTERVAL_MS;
 
     /// <summary>How long a live source may stay silent before the meter counts as waiting for sound.</summary>
-    public const long SILENCE_FALLBACK_MS = 1500;
+    public const long SILENCE_FALLBACK_MS = AudioLevelFeed.SILENCE_FALLBACK_MS;
 
     /// <summary>A live source that sends nothing for this long counts as stalled.</summary>
-    public const long STALL_MS = 500;
+    public const long STALL_MS = AudioLevelFeed.STALL_MS;
 
     /// <summary>Bars at or below this level are fully transparent, so quiet frequencies leave the seek bar clear.</summary>
     public const float INVISIBLE_LEVEL = 0.08f;
@@ -48,31 +46,19 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>How long the glow takes to fade after the hold.</summary>
     public const long PEAK_FADE_MS = 500;
 
-    internal const float SILENCE_LEVEL = 0.05f;
+    internal const float SILENCE_LEVEL = AudioLevelFeed.SILENCE_LEVEL;
     internal const float REST_LEVEL = 0.002f;
     private const float ATTACK = 0.6f;
     private const float RELEASE = 0.2f;
 
-    private readonly IClientPreferences _preferences;
-    private readonly IAudioLevelSourceProvider _provider;
-    private readonly ILogger _logger;
-    private readonly IVuLevelSink? _levelSink;
     private readonly float[] _levels = new float[BAND_COUNT];
     private readonly float[] _target = new float[BAND_COUNT];
-    private readonly float[] _live = new float[BAND_COUNT];
     private readonly float[] _peakGlow = new float[BAND_COUNT];
     private readonly long[] _peakHeldUntil = CreatePeakTimers();
 
     private bool _isEnabled;
     private bool _isPointerOver;
-    private VuMeterSource _selectedSource;
-    private IAudioLevelSource? _source;
-    private CancellationTokenSource? _startCts;
-    private AudioLevelSourceStartResult? _startResult;
-    private bool _sourceEnded;
     private long _lastFrameMs = long.MinValue;
-    private long _lastLiveDataMs = long.MinValue;
-    private long _lastSoundMs = long.MinValue;
     private bool _isAtRest = true;
     private VuMeterMode _mode = VuMeterMode.Static;
     private string _statusText = string.Empty;
@@ -83,16 +69,14 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
         ILogger? logger = null,
         IVuLevelSink? levelSink = null)
     {
-        _preferences = preferences;
-        _provider = provider ?? NoAudioLevelSourceProvider.Instance;
-        _logger = logger ?? NullLogger.Instance;
-        _levelSink = levelSink;
         _isEnabled = preferences.IsVuMeterEnabled;
-
-        VuMeterSource? stored = preferences.VuMeterSource;
-        _selectedSource = stored is VuMeterSource source && IndexOf(source) >= 0
-            ? source
-            : _provider.DefaultSource;
+        Feed = new AudioLevelFeed(
+            preferences,
+            provider,
+            logger,
+            levelSink,
+            _isEnabled ? AudioLevelDemand.SeekBar : AudioLevelDemand.None);
+        Feed.PropertyChanged += OnFeedPropertyChanged;
         _statusText = BuildStatusText();
     }
 
@@ -101,7 +85,13 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Raised on the UI thread whenever <see cref="Levels"/> changed.</summary>
     public event EventHandler? LevelsUpdated;
 
-    public IReadOnlyList<VuMeterSource> AvailableSources => _provider.AvailableSources;
+    /// <summary>
+    /// The shared level capture. The meter holds <see cref="AudioLevelDemand.SeekBar"/> on it
+    /// while <see cref="IsEnabled"/>; other consumers add their own demand.
+    /// </summary>
+    public AudioLevelFeed Feed { get; }
+
+    public IReadOnlyList<VuMeterSource> AvailableSources => Feed.AvailableSources;
 
     public IReadOnlyList<string> AvailableSourceNames
     {
@@ -118,7 +108,7 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>True when this platform has at least one real audio source to pick.</summary>
-    public bool HasLiveSources => AvailableSources.Count > 1;
+    public bool HasLiveSources => Feed.HasLiveSources;
 
     public ReadOnlySpan<float> Levels => _levels;
 
@@ -129,7 +119,7 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     public ReadOnlySpan<float> PeakGlow => _peakGlow;
 
     /// <summary>The start in flight, if any; exposed so tests can await it.</summary>
-    internal Task? PendingStart { get; private set; }
+    internal Task? PendingStart => Feed.PendingStart;
 
     public bool IsEnabled
     {
@@ -144,14 +134,11 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
             _isEnabled = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(SourcePickerVisibility));
+            Feed.SetDemand(AudioLevelDemand.SeekBar, value);
             if (!value)
             {
-                StopSource();
+                Mode = VuMeterMode.Static;
                 RestNow();
-            }
-            else
-            {
-                PendingStart = RestartSourceAsync(isUserInitiated: false);
             }
 
             RefreshStatus();
@@ -160,7 +147,7 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
 
     public VuMeterSource SelectedSource
     {
-        get => _selectedSource;
+        get => Feed.SelectedSource;
         set => SelectSource(value);
     }
 
@@ -171,10 +158,10 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     public int SelectedSourceIndex
     {
-        get => IndexOf(_selectedSource);
+        get => IndexOf(Feed.SelectedSource);
         set
         {
-            if (value >= 0 && value < AvailableSources.Count && value != IndexOf(_selectedSource))
+            if (value >= 0 && value < AvailableSources.Count && value != IndexOf(Feed.SelectedSource))
             {
                 SelectSource(AvailableSources[value]);
             }
@@ -217,8 +204,8 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>A few words for menus: whether the bars are live right now.</summary>
     public string ModeSummary => _mode switch
     {
-        VuMeterMode.Live when _selectedSource == VuMeterSource.Remote => "Showing live levels from another device",
-        VuMeterMode.Live => $"Showing live {_selectedSource.GetDisplayName().ToLowerInvariant()}",
+        VuMeterMode.Live when Feed.SelectedSource == VuMeterSource.Remote => "Showing live levels from another device",
+        VuMeterMode.Live => $"Showing live {Feed.SelectedSource.GetDisplayName().ToLowerInvariant()}",
         _ => "No live audio: plain seek bar",
     };
 
@@ -249,31 +236,12 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     public void SelectSource(VuMeterSource source)
     {
-        if (IndexOf(source) < 0)
-        {
-            return;
-        }
-
-        bool changed = _selectedSource != source;
-        _selectedSource = source;
-        _preferences.VuMeterSource = source;
-        if (changed)
-        {
-            OnPropertyChanged(nameof(SelectedSource));
-            OnPropertyChanged(nameof(SelectedSourceIndex));
-            OnPropertyChanged(nameof(ModeSummary));
-        }
-
-        PendingStart = RestartSourceAsync(isUserInitiated: true);
+        Feed.SelectSource(source);
         RefreshStatus();
     }
 
     /// <summary>Starts the stored source at launch, without any click.</summary>
-    public Task ActivateAsync()
-    {
-        PendingStart = RestartSourceAsync(isUserInitiated: false);
-        return PendingStart;
-    }
+    public Task ActivateAsync() => Feed.ActivateAsync();
 
     /// <summary>Linearly interpolated level at a point 0..1 across the bands.</summary>
     public float SampleLevel(double fraction)
@@ -319,6 +287,7 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
     /// <param name="isPlaying">When false the bars fall to rest.</param>
     public void Update(long nowMs, bool isPlaying)
     {
+        Feed.Advance(nowMs, isPlaying);
         if (!_isEnabled)
         {
             return;
@@ -331,18 +300,12 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
 
         _lastFrameMs = nowMs;
 
-        bool isLive = ReadLiveSource(nowMs);
+        bool isLive = Feed.IsLive;
         Mode = isLive ? VuMeterMode.Live : VuMeterMode.Static;
-
-        // Relayed levels are never sent back, so two devices cannot echo each other.
-        if (isPlaying && isLive && _selectedSource != VuMeterSource.Remote)
-        {
-            _levelSink?.Offer(_live, nowMs);
-        }
 
         if (isPlaying && isLive && !_isPointerOver)
         {
-            Array.Copy(_live, _target, BAND_COUNT);
+            Feed.Bands.CopyTo(_target);
         }
         else
         {
@@ -355,37 +318,25 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
-        StopSource();
+        Feed.Dispose();
+        Feed.PropertyChanged -= OnFeedPropertyChanged;
     }
 
-    private bool ReadLiveSource(long nowMs)
+    private void OnFeedPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (_source is null)
+        switch (e.PropertyName)
         {
-            return false;
+            case nameof(AudioLevelFeed.SelectedSource):
+                OnPropertyChanged(nameof(SelectedSource));
+                OnPropertyChanged(nameof(SelectedSourceIndex));
+                OnPropertyChanged(nameof(ModeSummary));
+                break;
+            case nameof(AudioLevelFeed.IsLive) when !Feed.IsLive:
+                Mode = VuMeterMode.Static;
+                break;
         }
 
-        if (!_source.IsActive)
-        {
-            _logger.LogInformation("VU meter source {Source} ended", _selectedSource);
-            StopSource();
-            _sourceEnded = true;
-            RefreshStatus();
-            return false;
-        }
-
-        if (_source.TryReadBands(_live))
-        {
-            _lastLiveDataMs = nowMs;
-            if (Peak(_live) >= SILENCE_LEVEL)
-            {
-                _lastSoundMs = nowMs;
-            }
-        }
-
-        bool isFresh = _lastLiveDataMs != long.MinValue && nowMs - _lastLiveDataMs < STALL_MS;
-        bool heardRecently = _lastSoundMs != long.MinValue && nowMs - _lastSoundMs < SILENCE_FALLBACK_MS;
-        return isFresh && heardRecently;
+        RefreshStatus();
     }
 
     private void Smooth()
@@ -453,81 +404,6 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private async Task RestartSourceAsync(bool isUserInitiated)
-    {
-        StopSource();
-        _startResult = null;
-        _sourceEnded = false;
-
-        if (!_isEnabled || _selectedSource == VuMeterSource.None)
-        {
-            return;
-        }
-
-        VuMeterSource requested = _selectedSource;
-        IAudioLevelSource? source = _provider.Create(requested);
-        if (source is null)
-        {
-            _startResult = AudioLevelSourceStartResult.Unavailable;
-            return;
-        }
-
-        CancellationTokenSource cts = new();
-        _startCts = cts;
-
-        AudioLevelSourceStartResult result;
-        try
-        {
-            result = await source.StartAsync(isUserInitiated, cts.Token);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "VU meter source {Source} failed to start", requested);
-            result = AudioLevelSourceStartResult.Unavailable;
-        }
-        catch (OperationCanceledException)
-        {
-            source.Dispose();
-            return;
-        }
-
-        if (cts.IsCancellationRequested)
-        {
-            source.Dispose();
-            return;
-        }
-
-        _startCts = null;
-        cts.Dispose();
-        _startResult = result;
-        if (result == AudioLevelSourceStartResult.Started)
-        {
-            _source = source;
-            _lastLiveDataMs = long.MinValue;
-            _lastSoundMs = long.MinValue;
-        }
-        else
-        {
-            _logger.LogInformation("VU meter source {Source} did not start: {Result}", requested, result);
-            source.Dispose();
-        }
-
-        RefreshStatus();
-    }
-
-    private void StopSource()
-    {
-        if (_startCts is not null)
-        {
-            _startCts.Cancel();
-            _startCts = null;
-        }
-
-        _source?.Dispose();
-        _source = null;
-        Mode = VuMeterMode.Static;
-    }
-
     private void RefreshStatus() => StatusText = BuildStatusText();
 
     private string BuildStatusText()
@@ -537,8 +413,8 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
             return "Off.";
         }
 
-        string name = _selectedSource.GetDisplayName();
-        if (_selectedSource == VuMeterSource.None)
+        string name = Feed.SelectedSource.GetDisplayName();
+        if (Feed.SelectedSource == VuMeterSource.None)
         {
             return HasLiveSources
                 ? "No audio source picked; the seek bar stays plain."
@@ -550,12 +426,12 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
             return $"Live: levels from {name.ToLowerInvariant()}.";
         }
 
-        if (_sourceEnded)
+        if (Feed.SourceEnded)
         {
             return $"{name} stopped. Pick it again to resume.";
         }
 
-        return _startResult switch
+        return Feed.StartResult switch
         {
             AudioLevelSourceStartResult.Denied => $"{name} access was denied; the seek bar stays plain.",
             AudioLevelSourceStartResult.Unavailable => $"{name} is not available on this device; the seek bar stays plain.",
@@ -576,17 +452,6 @@ public sealed class VuMeterViewModel : INotifyPropertyChanged, IDisposable
         }
 
         return -1;
-    }
-
-    private static float Peak(ReadOnlySpan<float> values)
-    {
-        float peak = 0;
-        foreach (float value in values)
-        {
-            peak = Math.Max(peak, value);
-        }
-
-        return peak;
     }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null)

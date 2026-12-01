@@ -26,6 +26,7 @@ flowchart LR
 - **Find a Song by Lyrics**: Type a half-remembered line to find the song, then play or queue it.
 - **No Spotify Account Needed on Linux**: The desktop app can [follow this computer's own players](local-players.md) instead, when the server allows it.
 - **Instrumental Break Detection**: Shows an instrumental countdown during long gaps between lines.
+- **Audio Visualizer**: Tracks without lyrics show a [visualizer](theming.md#visualizer) that moves only with the real audio, in three styles.
 - **Privacy First**: Your Spotify tokens are stored encrypted on your own server, and Cantus sends no telemetry. Track title, artist, album and duration are sent to the lyrics providers (LRCLIB, and NetEase when enabled) to look up lyrics.
 
 ---
@@ -39,6 +40,6 @@ Explore the sections below to get the most out of your Cantus setup:
 3. [**Playback & Display Modes**](playback-and-display.md): Fullscreen mode, TV/kiosk setup, responsive layouts, and keyboard shortcuts.
 4. [**Pairing & Managing Displays**](displays.md): Pair a TV or other shared screen from your phone, then rename or remove it.
 5. [**Timing & Latency Calibration**](timing-and-calibration.md): Fine-tuning millisecond offsets for Bluetooth, AirPlay, and soundbars.
-6. [**Dynamic Theming & Visuals**](theming.md): Theme modes, album palette generation, and lyric animation states.
+6. [**Dynamic Theming & Visuals**](theming.md): Theme modes, album palette generation, effects, the visualizer, and lyric animation states.
 7. [**Find a Song by Lyrics**](song-lookup.md): Look up a song from a line you remember, then play or queue it on Spotify.
 8. [**Desktop App: Choose Your Server**](desktop-app.md): Tell the desktop app which Cantus server to use, and change it later.

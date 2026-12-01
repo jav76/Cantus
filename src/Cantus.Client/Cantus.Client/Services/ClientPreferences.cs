@@ -14,6 +14,8 @@ public sealed class ClientPreferences : IClientPreferences
     public const bool DEFAULT_SCANLINES_ENABLED = false;
     public const bool DEFAULT_BACKGROUND_BLUR_ENABLED = true;
     public const bool DEFAULT_VU_METER_ENABLED = true;
+    public const bool DEFAULT_VISUALIZER_ENABLED = true;
+    public const VisualizerStyle DEFAULT_VISUALIZER_STYLE = VisualizerStyle.Auto;
 
     private const string KEY_THEME = "cantus_theme";
     private const string KEY_AUTOSCROLL = "cantus_autoscroll";
@@ -25,6 +27,8 @@ public sealed class ClientPreferences : IClientPreferences
     private const string KEY_BACKGROUND_BLUR = "cantus_fx_background_blur";
     private const string KEY_VU_METER = "cantus_fx_vu_meter";
     private const string KEY_VU_METER_SOURCE = "cantus_vu_meter_source";
+    private const string KEY_VISUALIZER = "cantus_visualizer";
+    private const string KEY_VISUALIZER_STYLE = "cantus_visualizer_style";
     private const bool DEFAULT_AUTOSCROLL_ENABLED = true;
     private const bool DEFAULT_KARAOKE_ENABLED = true;
 
@@ -96,6 +100,23 @@ public sealed class ClientPreferences : IClientPreferences
             ? source
             : null;
         set => _store.SetValue(KEY_VU_METER_SOURCE, value?.ToString() ?? string.Empty);
+    }
+
+    public bool IsVisualizerEnabled
+    {
+        get => ReadBool(KEY_VISUALIZER) ?? DEFAULT_VISUALIZER_ENABLED;
+        set => _store.SetValue(KEY_VISUALIZER, value);
+    }
+
+    /// <summary>Stored by enum name, so reordering <see cref="Models.VisualizerStyle"/> keeps saved choices.</summary>
+    public VisualizerStyle VisualizerStyle
+    {
+        get => _store.GetValue(KEY_VISUALIZER_STYLE) is string s
+            && Enum.TryParse(s, out VisualizerStyle style)
+            && Enum.IsDefined(style)
+                ? style
+                : DEFAULT_VISUALIZER_STYLE;
+        set => _store.SetValue(KEY_VISUALIZER_STYLE, value.ToString());
     }
 
     public int LatencyCompensationMs

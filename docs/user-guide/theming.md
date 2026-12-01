@@ -86,12 +86,51 @@ The meter only ever shows real audio: with no live source, or while the source h
 
 - Spotify does not offer audio data to Cantus. To show real levels on a TV or phone, run the desktop app with **System audio** on the computer that plays the music and pick **Another device** on the screen, or use **Microphone** there.
 - When a live source hears nothing (nothing playing, or the music plays elsewhere), the meter fades out until sound returns.
-- Browsers only allow microphone and screen capture on HTTPS or `localhost`. Over plain HTTP on your network, only **None** is offered.
-- Audio never leaves the device: it is analysed locally. Only while one of your devices shows **Another device** does a desktop app on **System audio** send its bar levels (48 numbers, about 15 times a second, about 3 KB/s) to your server, which passes them to your own devices and Displays and keeps nothing. If two desktop apps capture at once, the screens follow whichever started first.
+- Browsers only allow microphone and screen capture on HTTPS or `localhost`. Over plain HTTP on your network, only **None** and **Another device** are offered.
+- Audio never leaves the device: it is analysed locally. Only while one of your devices uses **Another device** (for the meter or the [visualizer](#visualizer)) does a desktop app on **System audio** send its bar levels (48 numbers, about 21 to 25 times a second, about 5 KB/s) to your server, which passes them to your own devices and Displays and keeps nothing. If two desktop apps capture at once, the screens follow whichever started first.
+
+### Visualizer
+
+When a track has no lyrics (**Instrumental** or **No Lyrics Found**), the lyrics stage can show a picture drawn from the music instead of the empty placeholder. It uses the theme's colours and follows theme changes.
+
+- **It only moves with real audio.** Every shape comes from sound the level source hears at that moment. There is no idle animation and no simulated beat. When you pause, or the source hears nothing, the picture fades out and the placeholder returns within a few seconds.
+- **Visualizer** (stage top bar, beside where Karaoke and Autoscroll sit on tracks with lyrics) turns it on or off. It is on by default.
+- The **style** button next to it steps through the styles. Its label is the current style.
+- A small caption at the bottom of the stage names the state and the level source, for example `No Lyrics Found · System audio`.
+
+| Style | What it draws |
+| :--- | :--- |
+| **Auto** (default) | Picks one of the three below per track, and moves to the next one on a drum hit once the music has changed character or played for a long stretch. A quiet track stays on one style. |
+| **Vortex** | A ring of the spectrum around a core that pulses with the bass, with swirling trails. Kicks send rings outward. |
+| **Prism** | An eight-fold kaleidoscope of arcs, bass in the middle and treble at the rim. |
+| **Skyline** | Classic bars, bass on the left, with falling peak caps and rising trails. |
+
+**Levels.** The visualizer listens to the same source as the [Seek Bar VU Meter](#seek-bar-vu-meter): the **VU meter levels** choice applies to both, and the table above says what each source hears. The two are otherwise independent: switching the seek bar meter off does not stop the visualizer.
+
+- **System audio** hears everything this computer's default output plays, not just the player. A video or a call on the same output moves the picture too.
+- On a TV, phone or [Display](displays.md), use **Another device**: run the desktop app with **System audio** on the computer that plays the music, signed in to the same Session.
+- With **Another device** the picture updates about 21 times a second, which is a little less smooth than on the capturing computer.
+
+**When nothing is drawn**, the placeholder shows one line saying why:
+
+| Line | Meaning | What to do |
+| :--- | :--- | :--- |
+| *Visualizer: no audio source picked.* | The level source is **None**. | Use **Choose audio source** under the line. |
+| *Visualizer: no audio source on this device.* | This device offers no level source at all. | The visualizer cannot run here. |
+| *Pick tab or screen audio to share audio with the visualizer.* | The browser needs a click before it can ask to share audio. | Use **Choose audio source** and pick it. |
+| *... access was denied.* / *... is not available on this device.* / *... stopped. Pick it again to see the visualizer.* | The source could not start, or ended (for example you stopped sharing). | Use **Choose audio source** and pick a source. |
+| *Visualizer: starting ...* | The source is starting. | Wait a moment. |
+| *Visualizer: waiting for sound from ...* | The source runs but hears nothing. | Check that the music plays on this device's output, or near its microphone. Or use **Choose audio source** to pick another one. |
+| *Visualizer: waiting for levels from another device.* | No desktop app is sending levels. | Open the desktop app with **System audio** on the computer that plays the music. Or use **Choose audio source** to pick a source on this device. |
+| *Visualizer paused: this device is too slow.* | Drawing took too long even at the lowest quality. | Switch **Visualizer** off and on to try again, or leave it off on this device. |
+
+- **Choose audio source** changes the same setting as **VU meter levels**, and is there even while the seek bar meter is switched off.
+- Quality adapts to the device by itself: slower devices get a smaller, simpler picture and fewer frames. A paired Display starts one step lower than a signed-in device. The browser has no glow (bloom) pass.
+- While paused nothing is drawn and no line is shown.
 
 ### Where settings are saved
 
-The theme, effects, Karaoke, auto-scroll and device latency are kept on the device, never on the server:
+The theme, effects, the visualizer toggle and style, Karaoke, auto-scroll and device latency are kept on the device, never on the server:
 
 - **Web app:** in the browser's local storage for the Cantus address you opened. A different browser, a private window, or a different server address or port starts with the defaults. Clearing the site's data resets them.
 - **Desktop app:** in the app data folder of your OS user (`~/.local/share/Cantus.Client/Settings` on Linux).

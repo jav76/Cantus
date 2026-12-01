@@ -25,6 +25,7 @@
     <UnoFeatures>
       Material;
       Toolkit;
+      Skia;
     </UnoFeatures>
   </PropertyGroup>
 

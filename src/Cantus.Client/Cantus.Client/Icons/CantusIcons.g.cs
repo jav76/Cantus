@@ -65,6 +65,12 @@ public enum CantusIconKind
     /// <summary>Autoscroll off, No lyrics. Phosphor "x".</summary>
     Close,
 
+    /// <summary>Visualizer toggle on the lyrics stage. Phosphor "waveform".</summary>
+    Visualizer,
+
+    /// <summary>Visualizer style button. Phosphor "sparkle".</summary>
+    VisualizerStyle,
+
     /// <summary>Find a song by lyrics. Phosphor "magnifying-glass".</summary>
     Search,
 
@@ -181,6 +187,8 @@ internal static class CantusIconPaths
             "M 199.81 34 a 16 16 0 0 0 -16.24 0.43 L 64 109.23 V 40 a 8 8 0 0 0 -16 0 V 216 a 8 8 0 0 0 16 0 V 146.77 l 119.57 74.78 A 15.95 15.95 0 0 0 208 208.12 V 47.88 A 15.86 15.86 0 0 0 199.81 34 Z M 192 208 64.16 128 192 48.07 Z",
         CantusIconKind.SkipForward =>
             "M 200 32 a 8 8 0 0 0 -8 8 v 69.23 L 72.43 34.45 A 15.95 15.95 0 0 0 48 47.88 V 208.12 a 16 16 0 0 0 24.43 13.43 L 192 146.77 V 216 a 8 8 0 0 0 16 0 V 40 A 8 8 0 0 0 200 32 Z M 64 207.93 V 48.05 l 127.84 80 Z",
+        CantusIconKind.VisualizerStyle =>
+            "M 197.58 129.06 l -51.61 -19 -19 -51.65 a 15.92 15.92 0 0 0 -29.88 0 L 78.07 110 l -51.65 19 a 15.92 15.92 0 0 0 0 29.88 L 78 178 l 19 51.62 a 15.92 15.92 0 0 0 29.88 0 l 19 -51.61 51.65 -19 a 15.92 15.92 0 0 0 0 -29.88 Z M 140.39 163 a 15.87 15.87 0 0 0 -9.43 9.43 l -19 51.46 L 93 172.39 A 15.87 15.87 0 0 0 83.61 163 h 0 L 32.15 144 l 51.46 -19 A 15.87 15.87 0 0 0 93 115.61 l 19 -51.46 19 51.46 a 15.87 15.87 0 0 0 9.43 9.43 l 51.46 19 Z M 144 40 a 8 8 0 0 1 8 -8 h 16 V 16 a 8 8 0 0 1 16 0 V 32 h 16 a 8 8 0 0 1 0 16 H 184 V 64 a 8 8 0 0 1 -16 0 V 48 H 152 A 8 8 0 0 1 144 40 Z M 248 88 a 8 8 0 0 1 -8 8 h -8 v 8 a 8 8 0 0 1 -16 0 V 96 h -8 a 8 8 0 0 1 0 -16 h 8 V 72 a 8 8 0 0 1 16 0 v 8 h 8 A 8 8 0 0 1 248 88 Z",
         CantusIconKind.Brand or CantusIconKind.Volume =>
             "M 155.51 24.81 a 8 8 0 0 0 -8.42 0.88 L 77.25 80 H 32 A 16 16 0 0 0 16 96 v 64 a 16 16 0 0 0 16 16 H 77.25 l 69.84 54.31 A 8 8 0 0 0 160 224 V 32 A 8 8 0 0 0 155.51 24.81 Z M 32 96 H 72 v 64 H 32 Z M 144 207.64 88 164.09 V 91.91 l 56 -43.55 Z m 54 -106.08 a 40 40 0 0 1 0 52.88 8 8 0 0 1 -12 -10.58 24 24 0 0 0 0 -31.72 8 8 0 0 1 12 -10.58 Z M 248 128 a 79.9 79.9 0 0 1 -20.37 53.34 8 8 0 0 1 -11.92 -10.67 64 64 0 0 0 0 -85.33 8 8 0 1 1 11.92 -10.67 A 79.83 79.83 0 0 1 248 128 Z",
         CantusIconKind.SwitchView =>
@@ -191,6 +199,8 @@ internal static class CantusIconPaths
             "M 216 48 H 176 V 40 a 24 24 0 0 0 -24 -24 H 104 A 24 24 0 0 0 80 40 v 8 H 40 a 8 8 0 0 0 0 16 h 8 V 208 a 16 16 0 0 0 16 16 H 192 a 16 16 0 0 0 16 -16 V 64 h 8 a 8 8 0 0 0 0 -16 Z M 96 40 a 8 8 0 0 1 8 -8 h 48 a 8 8 0 0 1 8 8 v 8 H 96 Z m 96 168 H 64 V 64 H 192 Z M 112 104 v 64 a 8 8 0 0 1 -16 0 V 104 a 8 8 0 0 1 16 0 Z m 48 0 v 64 a 8 8 0 0 1 -16 0 V 104 a 8 8 0 0 1 16 0 Z",
         CantusIconKind.Account =>
             "M 230.92 212 c -15.23 -26.33 -38.7 -45.21 -66.09 -54.16 a 72 72 0 1 0 -73.66 0 C 63.78 166.78 40.31 185.66 25.08 212 a 8 8 0 1 0 13.85 8 c 18.84 -32.56 52.14 -52 89.07 -52 s 70.23 19.44 89.07 52 a 8 8 0 1 0 13.85 -8 Z M 72 96 a 56 56 0 1 1 56 56 A 56.06 56.06 0 0 1 72 96 Z",
+        CantusIconKind.Visualizer =>
+            "M 56 96 v 64 a 8 8 0 0 1 -16 0 V 96 a 8 8 0 0 1 16 0 Z M 88 24 a 8 8 0 0 0 -8 8 V 224 a 8 8 0 0 0 16 0 V 32 A 8 8 0 0 0 88 24 Z m 40 32 a 8 8 0 0 0 -8 8 V 192 a 8 8 0 0 0 16 0 V 64 A 8 8 0 0 0 128 56 Z m 40 32 a 8 8 0 0 0 -8 8 v 64 a 8 8 0 0 0 16 0 V 96 A 8 8 0 0 0 168 88 Z m 40 -16 a 8 8 0 0 0 -8 8 v 96 a 8 8 0 0 0 16 0 V 80 A 8 8 0 0 0 208 72 Z",
         CantusIconKind.Close =>
             "M 205.66 194.34 a 8 8 0 0 1 -11.32 11.32 L 128 139.31 61.66 205.66 a 8 8 0 0 1 -11.32 -11.32 L 116.69 128 50.34 61.66 A 8 8 0 0 1 61.66 50.34 L 128 116.69 l 66.34 -66.35 a 8 8 0 0 1 11.32 11.32 L 139.31 128 Z",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),

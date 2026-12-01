@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using System.Threading.Tasks;
 using Cantus.Client.Models;
 using Cantus.Client.Services;
@@ -20,7 +19,7 @@ public sealed class VuMeterViewModelTests
     public void Constructor_NoStoredSource_UsesTheProviderDefault()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
 
         // Act
         VuMeterViewModel meter = new(Preferences(), provider);
@@ -39,7 +38,7 @@ public sealed class VuMeterViewModelTests
         preferences.VuMeterSource = VuMeterSource.Microphone;
 
         // Act
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio)
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio)
         {
             AvailableSources = [VuMeterSource.None, VuMeterSource.SystemAudio],
         };
@@ -85,7 +84,7 @@ public sealed class VuMeterViewModelTests
     public async Task ActivateAsync_NoneSelected_StartsNoCapture()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.None);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.None);
         VuMeterViewModel meter = new(Preferences(), provider);
 
         // Act
@@ -199,6 +198,28 @@ public sealed class VuMeterViewModelTests
     }
 
     [Fact]
+    public async Task SetPointerOver_ZeroesLevels_ButFeedBandsStayRaw()
+    {
+        // Arrange
+        VuMeterViewModel meter = await LiveMeterAsync(0.8f);
+        long now = 1_000;
+        meter.Update(now, isPlaying: true);
+
+        // Act
+        meter.SetPointerOver(true);
+        for (int frame = 0; frame < 60; frame++)
+        {
+            now += FRAME;
+            meter.Update(now, isPlaying: true);
+        }
+
+        // Assert
+        Peak(meter).Should().Be(0);
+        meter.Feed.IsLive.Should().BeTrue();
+        meter.Feed.Bands.ToArray().Should().OnlyContain(level => level == 0.8f);
+    }
+
+    [Fact]
     public async Task SetPointerOver_OnceTheBarsAreFlat_StopsRaisingUpdates()
     {
         // Arrange
@@ -230,10 +251,10 @@ public sealed class VuMeterViewModelTests
     public async Task Update_LiveSourceHearsSound_ShowsTheLiveLevels()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
-        FakeSource source = provider.Created[0];
+        FakeAudioLevelSource source = provider.Created[0];
         source.Bands.AsSpan().Fill(0.8f);
 
         // Act
@@ -253,10 +274,10 @@ public sealed class VuMeterViewModelTests
     public async Task Update_LiveSourceSilentTooLong_LeavesTheSeekBarPlain()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
-        FakeSource source = provider.Created[0];
+        FakeAudioLevelSource source = provider.Created[0];
         source.Bands.AsSpan().Fill(0.8f);
         long now = 1_000;
         meter.Update(now, isPlaying: true);
@@ -279,10 +300,10 @@ public sealed class VuMeterViewModelTests
     public async Task Update_LiveSourceStalls_LetsTheBarsFallToRest()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
-        FakeSource source = provider.Created[0];
+        FakeAudioLevelSource source = provider.Created[0];
         source.Bands.AsSpan().Fill(0.8f);
         long now = 1_000;
         meter.Update(now, isPlaying: true);
@@ -304,11 +325,11 @@ public sealed class VuMeterViewModelTests
     public async Task Update_LiveSourceEnds_DisposesItAndSaysHowToResume()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SharedAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SharedAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         meter.SelectSource(VuMeterSource.SharedAudio);
         await meter.PendingStart!;
-        FakeSource source = provider.Created[^1];
+        FakeAudioLevelSource source = provider.Created[^1];
 
         // Act
         source.IsActive = false;
@@ -329,7 +350,7 @@ public sealed class VuMeterViewModelTests
         string expectedStatus)
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.Microphone) { StartResult = result };
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.Microphone) { StartResult = result };
         VuMeterViewModel meter = new(Preferences(), provider);
 
         // Act
@@ -344,7 +365,7 @@ public sealed class VuMeterViewModelTests
     public async Task ActivateAsync_SourceThrows_ReportsItUnavailable()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio) { ThrowOnStart = true };
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio) { ThrowOnStart = true };
         VuMeterViewModel meter = new(Preferences(), provider);
 
         // Act
@@ -359,7 +380,7 @@ public sealed class VuMeterViewModelTests
     {
         // Arrange
         ClientPreferences preferences = Preferences();
-        FakeProvider provider = new(defaultSource: VuMeterSource.None);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.None);
         VuMeterViewModel meter = new(preferences, provider);
         List<string?> changed = [];
         meter.PropertyChanged += (s, e) => changed.Add(e.PropertyName);
@@ -379,7 +400,7 @@ public sealed class VuMeterViewModelTests
     public async Task SelectSource_WhileAnotherStartIsPending_DropsTheOlderSource()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.Microphone) { HoldStart = true };
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.Microphone) { HoldStart = true };
         VuMeterViewModel meter = new(Preferences(), provider);
         Task first = meter.ActivateAsync();
 
@@ -398,7 +419,7 @@ public sealed class VuMeterViewModelTests
     public async Task SelectedSourceIndex_WritingTheCurrentIndex_DoesNotRestartTheSource()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SharedAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SharedAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
 
@@ -413,7 +434,7 @@ public sealed class VuMeterViewModelTests
     public async Task ModeSummary_FollowsTheMode()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.Microphone);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.Microphone);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
         string before = meter.ModeSummary;
@@ -435,7 +456,7 @@ public sealed class VuMeterViewModelTests
     {
         // Arrange
         VuMeterViewModel noSources = new(Preferences());
-        VuMeterViewModel withLive = new(Preferences(), new FakeProvider(defaultSource: VuMeterSource.None));
+        VuMeterViewModel withLive = new(Preferences(), new FakeAudioLevelSourceProvider(defaultSource: VuMeterSource.None));
 
         // Act
         Visibility liveWhileOn = withLive.SourcePickerVisibility;
@@ -464,7 +485,7 @@ public sealed class VuMeterViewModelTests
     public async Task IsEnabled_False_StopsTheSourceAndClearsTheBars()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
         meter.Update(1_000, isPlaying: true);
@@ -483,7 +504,7 @@ public sealed class VuMeterViewModelTests
     public async Task IsEnabled_TurnedBackOn_RestartsTheSource()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
         meter.IsEnabled = false;
@@ -519,7 +540,7 @@ public sealed class VuMeterViewModelTests
     public async Task SampleLevel_InterpolatesBetweenBands()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
         for (int band = 0; band < VuMeterViewModel.BAND_COUNT; band++)
@@ -581,8 +602,8 @@ public sealed class VuMeterViewModelTests
     public async Task Update_LiveLocalSourceWhilePlaying_OffersTheRawBandsToTheSink()
     {
         // Arrange
-        RecordingSink sink = new();
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        RecordingVuLevelSink sink = new();
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider, levelSink: sink);
         await meter.ActivateAsync();
         provider.Created[0].Bands.AsSpan().Fill(0.7f);
@@ -601,8 +622,8 @@ public sealed class VuMeterViewModelTests
     public async Task Update_Paused_OffersNothing()
     {
         // Arrange
-        RecordingSink sink = new();
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        RecordingVuLevelSink sink = new();
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider, levelSink: sink);
         await meter.ActivateAsync();
         provider.Created[0].Bands.AsSpan().Fill(0.7f);
@@ -618,8 +639,8 @@ public sealed class VuMeterViewModelTests
     public async Task Update_RelayedSource_IsNeverSentBack()
     {
         // Arrange
-        RecordingSink sink = new();
-        FakeProvider provider = new(defaultSource: VuMeterSource.Remote)
+        RecordingVuLevelSink sink = new();
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.Remote)
         {
             AvailableSources = [VuMeterSource.None, VuMeterSource.Remote],
         };
@@ -639,7 +660,7 @@ public sealed class VuMeterViewModelTests
     public async Task ModeSummary_LiveRelayedLevels_SaysWhereTheyComeFrom()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.Remote)
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.Remote)
         {
             AvailableSources = [VuMeterSource.None, VuMeterSource.Remote],
         };
@@ -658,10 +679,10 @@ public sealed class VuMeterViewModelTests
     public async Task PeakGlow_MaxedOutBand_HoldsForASecondThenFades()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
-        FakeSource source = provider.Created[0];
+        FakeAudioLevelSource source = provider.Created[0];
         source.Bands.AsSpan().Fill(0.5f);
         source.Bands[3] = 1f;
 
@@ -687,10 +708,10 @@ public sealed class VuMeterViewModelTests
     public async Task PeakGlow_MaxingOutAgain_RestartsTheHold()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
-        FakeSource source = provider.Created[0];
+        FakeAudioLevelSource source = provider.Created[0];
         source.Bands.AsSpan().Fill(1f);
         meter.Update(1_000, isPlaying: true);
 
@@ -707,7 +728,7 @@ public sealed class VuMeterViewModelTests
     public async Task PeakGlow_JustBelowThePeakLevel_DoesNotGlow()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
         provider.Created[0].Bands.AsSpan().Fill(VuMeterViewModel.PEAK_LEVEL - 0.01f);
@@ -723,7 +744,7 @@ public sealed class VuMeterViewModelTests
     public async Task PeakGlow_MeterTurnedOff_IsCleared()
     {
         // Arrange
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
         provider.Created[0].Bands.AsSpan().Fill(1f);
@@ -759,22 +780,9 @@ public sealed class VuMeterViewModelTests
 
     private static ClientPreferences Preferences() => new(new InMemorySettingsStore());
 
-    private sealed class RecordingSink : IVuLevelSink
-    {
-        public List<float[]> Frames { get; } = [];
-
-        public List<long> Times { get; } = [];
-
-        public void Offer(ReadOnlySpan<float> bands, long nowMs)
-        {
-            Frames.Add(bands.ToArray());
-            Times.Add(nowMs);
-        }
-    }
-
     private static async Task<VuMeterViewModel> LiveMeterAsync(float level)
     {
-        FakeProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
+        FakeAudioLevelSourceProvider provider = new(defaultSource: VuMeterSource.SystemAudio);
         VuMeterViewModel meter = new(Preferences(), provider);
         await meter.ActivateAsync();
         provider.Created[0].Bands.AsSpan().Fill(level);
@@ -790,89 +798,5 @@ public sealed class VuMeterViewModelTests
         }
 
         return peak;
-    }
-
-    private sealed class FakeProvider : IAudioLevelSourceProvider
-    {
-        public FakeProvider(VuMeterSource defaultSource)
-        {
-            DefaultSource = defaultSource;
-        }
-
-        public IReadOnlyList<VuMeterSource> AvailableSources { get; init; } =
-            [VuMeterSource.None, VuMeterSource.SystemAudio, VuMeterSource.Microphone, VuMeterSource.SharedAudio];
-
-        public VuMeterSource DefaultSource { get; }
-
-        public AudioLevelSourceStartResult StartResult { get; init; } = AudioLevelSourceStartResult.Started;
-
-        public bool ThrowOnStart { get; init; }
-
-        public bool HoldStart { get; set; }
-
-        public List<FakeSource> Created { get; } = [];
-
-        public IAudioLevelSource? Create(VuMeterSource source)
-        {
-            FakeSource created = new(StartResult, ThrowOnStart, HoldStart);
-            Created.Add(created);
-            return created;
-        }
-    }
-
-    private sealed class FakeSource : IAudioLevelSource
-    {
-        private readonly AudioLevelSourceStartResult _result;
-        private readonly bool _throwOnStart;
-        private readonly bool _holdStart;
-
-        public FakeSource(AudioLevelSourceStartResult result, bool throwOnStart, bool holdStart)
-        {
-            _result = result;
-            _throwOnStart = throwOnStart;
-            _holdStart = holdStart;
-        }
-
-        public float[] Bands { get; } = new float[VuMeterViewModel.BAND_COUNT];
-
-        public bool HasData { get; set; } = true;
-
-        public bool IsActive { get; set; } = true;
-
-        public bool IsDisposed { get; private set; }
-
-        public bool? StartedByUser { get; private set; }
-
-        public async Task<AudioLevelSourceStartResult> StartAsync(bool isUserInitiated, CancellationToken cancellationToken)
-        {
-            StartedByUser = isUserInitiated;
-            if (_throwOnStart)
-            {
-                throw new InvalidOperationException("no device");
-            }
-
-            if (_holdStart)
-            {
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-            }
-
-            return _result;
-        }
-
-        public bool TryReadBands(Span<float> bands)
-        {
-            if (!HasData)
-            {
-                return false;
-            }
-
-            Bands.CopyTo(bands);
-            return true;
-        }
-
-        public void Dispose()
-        {
-            IsDisposed = true;
-        }
     }
 }

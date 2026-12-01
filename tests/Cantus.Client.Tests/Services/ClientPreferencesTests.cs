@@ -37,7 +37,60 @@ public sealed class ClientPreferencesTests
         preferences.IsBackgroundBlurEnabled.Should().BeTrue();
         preferences.IsVuMeterEnabled.Should().BeTrue();
         preferences.VuMeterSource.Should().BeNull();
+        preferences.IsVisualizerEnabled.Should().BeTrue();
+        preferences.VisualizerStyle.Should().Be(VisualizerStyle.Auto);
         preferences.LatencyCompensationMs.Should().Be(DEFAULT_LATENCY_MS);
+    }
+
+    [Fact]
+    public void IsVisualizerEnabled_RoundTrips_UnderCantusVisualizerKey()
+    {
+        // Arrange
+        InMemorySettingsStore store = new();
+        ClientPreferences writer = new(store);
+
+        // Act
+        writer.IsVisualizerEnabled = false;
+        ClientPreferences reader = new(store);
+
+        // Assert
+        reader.IsVisualizerEnabled.Should().BeFalse();
+        store.Values["cantus_visualizer"].Should().Be(false);
+    }
+
+    [Theory]
+    [InlineData(VisualizerStyle.Auto, "Auto")]
+    [InlineData(VisualizerStyle.Vortex, "Vortex")]
+    [InlineData(VisualizerStyle.Prism, "Prism")]
+    [InlineData(VisualizerStyle.Skyline, "Skyline")]
+    public void VisualizerStyle_RoundTrips_ByName(VisualizerStyle style, string storedName)
+    {
+        // Arrange
+        InMemorySettingsStore store = new();
+        ClientPreferences writer = new(store);
+
+        // Act
+        writer.VisualizerStyle = style;
+        ClientPreferences reader = new(store);
+
+        // Assert
+        reader.VisualizerStyle.Should().Be(style);
+        store.Values["cantus_visualizer_style"].Should().Be(storedName);
+    }
+
+    [Theory]
+    [InlineData("Plasma")]
+    [InlineData("")]
+    [InlineData("99")]
+    [InlineData(NON_BOOLEAN_VALUE)]
+    public void VisualizerStyle_UnknownName_FallsBackToAuto(object stored)
+    {
+        // Arrange
+        InMemorySettingsStore store = new();
+        store.SetValue("cantus_visualizer_style", stored);
+
+        // Act / Assert
+        new ClientPreferences(store).VisualizerStyle.Should().Be(VisualizerStyle.Auto);
     }
 
     [Theory]

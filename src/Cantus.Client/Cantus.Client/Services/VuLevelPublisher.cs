@@ -13,12 +13,12 @@ public interface IVuLevelSink
 /// <summary>
 /// Uploads this device's live meter bands so the owner's other devices can show them. Sends
 /// only while the server reports a listener, and at most one frame per
-/// <see cref="MIN_INTERVAL_MS"/> (about 15 a second on the 33 ms meter clock). Each band
-/// travels as one byte; listeners smooth the frames themselves.
+/// <see cref="MIN_INTERVAL_MS"/> (about 21 to 25 a second, under the 30 a second the server
+/// relays). Each band travels as one byte; listeners smooth the frames themselves.
 /// </summary>
 public sealed class VuLevelPublisher : IVuLevelSink, IDisposable
 {
-    public const long MIN_INTERVAL_MS = 50;
+    public const long MIN_INTERVAL_MS = 40;
 
     private readonly ISignalRPlaybackClient _client;
     private volatile bool _hasListeners;

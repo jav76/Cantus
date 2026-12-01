@@ -53,7 +53,17 @@ internal sealed class MonitorCaptureLevelSource : IAudioLevelSource
             }
 
             // A missing monitor or server makes the tool exit at once; give it a moment to fail.
-            await Task.Delay(250, cancellationToken);
+            try
+            {
+                await Task.Delay(250, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // Not yet in _process, so Dispose cannot reach it.
+                KillAndDispose(process);
+                throw;
+            }
+
             if (process.HasExited)
             {
                 _logger.LogInformation("{Tool} exited with code {Code}", candidate.FileName, process.ExitCode);
@@ -84,21 +94,26 @@ internal sealed class MonitorCaptureLevelSource : IAudioLevelSource
         _cts.Cancel();
         if (_process is not null)
         {
-            try
-            {
-                if (!_process.HasExited)
-                {
-                    _process.Kill();
-                }
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
-            {
-            }
-
-            _process.Dispose();
+            KillAndDispose(_process);
         }
 
         _cts.Dispose();
+    }
+
+    private static void KillAndDispose(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill();
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+        {
+        }
+
+        process.Dispose();
     }
 
     private static IEnumerable<ProcessStartInfo> Candidates()

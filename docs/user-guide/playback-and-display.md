@@ -37,7 +37,7 @@ Inside each layout, controls shrink before they overflow:
 
 - **Large header:** below 1200px the **Find Song** and **Theme** buttons become icon-only and the brand subtitle is hidden. A long account name on the account button is trimmed; hover it for the full name.
 - **Track card:** the album art shrinks to fit the card. A long device name is trimmed; hover it for the full name.
-- **Lyrics stage:** when the stage is narrower than 420px, the Karaoke, Autoscroll and Static/Live buttons become icon-only (hover for the tooltip). The theme toast shows at the top of the lyrics, not beside these buttons.
+- **Lyrics stage:** when the stage is narrower than 420px, the Karaoke, Autoscroll, Static/Live and Visualizer buttons become icon-only (hover for the tooltip). The theme toast shows at the top of the lyrics, not beside these buttons.
 - **Phones under 380px:** the mobile tab bar stacks each icon above its label, and the now-playing strip drops its timestamp and offset column.
 - **Kiosk mini bar:** long titles are trimmed. Below 700px the timestamp is hidden and **Exit Kiosk** becomes an icon, so it always stays on screen. Below 480px the album art is hidden and the seek bar moves to its own row under the title. Kiosk padding also shrinks on phone widths.
 - **Diagnostics HUD:** drops its 420px minimum width on small screens.
@@ -69,6 +69,7 @@ When manual scrolling pauses the display:
 - You can also tap the floating **Resume** button at any time to re-center immediately.
 - Turn the **Autoscroll** toggle off (it then reads **Free Scroll**) to stop the lyrics following the music at all: nothing pauses and nothing resumes until you turn it back on.
 - The **Static View** toggle shows the lyrics as plain text with no highlighting. It then reads **Live Synced**, which switches back.
+- On a track without lyrics these three buttons are replaced by **Visualizer**, which turns the audio [visualizer](theming.md#visualizer) on or off, and a **style** button (Auto, Vortex, Prism, Skyline) that shows while it is on. Both also show in kiosk mode and on a paired Display.
 
 ### 4. Karaoke Underline
 With the **Karaoke** toggle on, an underline fills beneath the active line:
