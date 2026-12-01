@@ -14,7 +14,7 @@ A Display token lets one screen watch one owner's playback. Everything else is c
 | Receive the owner's playback state, lyrics, track offsets and diagnostics | Change track offsets or lyrics overrides, or list lyric candidates |
 | Run clock sync, report visibility and ask for a refresh (throttled to one per owner every 5 seconds) | Call any owner-only endpoint: each returns `403 Forbidden` and changes nothing |
 | Keep the owner's adaptive polling running while it is connected | List, approve, rename or revoke Displays |
-| Show VU meter levels relayed from the owner's desktop app | Publish VU meter levels of its own |
+| Show audio levels (seek bar VU meter and visualizer) relayed from the owner's desktop app | Publish audio levels of its own |
 | Remove itself (`DELETE /api/displays/self`) | Remove, rename or list any other Display |
 | | Read the owner's Session id, Spotify tokens or session list |
 | | Join the sign-in handoff that would hand it the owner's Session |
@@ -23,6 +23,9 @@ A Display token lets one screen watch one owner's playback. Everything else is c
 Payloads sent to a Display have the owner's Session id removed, because that id is itself a credential. A Display still sees what the owner's screen would show: the track, progress, the Spotify device name and volume, and the owner's Spotify display name.
 
 The full list of rejected endpoints and hub methods is in the [REST API reference](../reference/rest-api.md#display-token) and the [SignalR reference](../reference/signalr-api.md#credential-kinds).
+
+!!! note "Visualizer and VU meter on a Display"
+    A Display cannot publish audio levels. Its [visualizer](../user-guide/theming.md#visualizer) and seek bar meter move from one of two places: **Another device**, where a desktop app signed in to the same owner's Session captures **System audio** and relays the levels through this server (48 bytes about 21 to 25 times a second, only while a screen is listening, nothing stored), or a source the screen itself offers (**System audio** in the desktop app, **Microphone** or **Tab or screen audio** in a browser on HTTPS). Local capture is analysed on the device and never sent. With no source that hears sound, the Display shows the normal placeholder.
 
 !!! note "Spotify quota"
     A connected Display counts as a viewer of its owner, so an unattended TV keeps polling Spotify for that owner. Its forced refreshes are throttled, so a Display cannot push the owner's quota toward a `429`. See [Adaptive Polling](../architecture/adaptive-polling.md).

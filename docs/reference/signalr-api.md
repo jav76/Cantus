@@ -105,15 +105,15 @@ Tells the server whether the client window or browser tab is visible.
 - **Behavior**: updates the connection's visibility in the playback registry. If `isVisible` is `true`, it also requests an immediate poll, like `RefreshPlayback`. On a Display connection the poll request is throttled like `RefreshPlayback`.
 
 ### `SetVuMeterListening(isListening)`
-Marks the connection as showing seek bar VU meter levels relayed from another of the owner's devices.
+Marks the connection as showing audio levels (the seek bar VU meter or the stage visualizer) relayed from another of the owner's devices.
 
 - **Parameters**: `isListening` (`bool`).
 - **Behavior**: while `true`, the connection receives [`ReceiveVuLevels`](#receivevulevels). When the owner goes from no listeners to one, or back, their Session connections get [`ReceiveVuLevelsDemand`](#receivevulevelsdemand). Registration is per connection: call it again after reconnecting. Closing the connection unregisters it. Ignored without an owner. Returns nothing.
 
 ### `PublishVuLevels(bands)`
-Sends one frame of VU meter levels captured on this device. Clients send it without waiting for a reply (`SendAsync`).
+Sends one frame of audio levels captured on this device, for the listeners' seek bar VU meter and visualizer. Clients send it without waiting for a reply (`SendAsync`).
 
-- **Parameters**: `bands` (`byte[]`, base64 in JSON): 1 to 64 levels, `0` silent to `255` full scale, low to high frequency. The Cantus client sends 48 log-spaced bands (40 Hz to 16 kHz) about 15 times a second, only while the owner has a listener.
+- **Parameters**: `bands` (`byte[]`, base64 in JSON): 1 to 64 levels, `0` silent to `255` full scale, low to high frequency. The Cantus client sends 48 log-spaced bands (40 Hz to 16 kHz) about 21 to 25 times a second (at most one frame per 40 ms), only while the owner has a listener.
 - **Behavior**: forwards the frame unchanged as `ReceiveVuLevels` to the owner's listening connections, except the sender. Dropped from a Display or anonymous connection, for an empty or oversized frame, or past the rate limit (bursts of 10, refilled at 30 frames a second). One connection per owner publishes at a time: frames from another are dropped until the current publisher has sent nothing for 1 second or disconnects. Nothing is stored.
 
 ### `RefreshPlayback()`
@@ -305,7 +305,7 @@ Sent to a new connection, right before its empty `ReceiveSessions`, when the cre
 Sent to the owner's Session connections (`user_{sessionId}`) when their Display list changes: a code is approved, a Display is renamed or revoked, or a Display connects (which can move its last-seen time). It has no payload; fetch [`GET /api/displays`](rest-api.md#get-apidisplays) again. Never sent to a Display connection or to another owner. A Display's REST calls can also move its last-seen time without this event.
 
 ### `ReceiveVuLevels`
-One frame from [`PublishVuLevels`](#publishvulevelsbands), sent only to connections that called `SetVuMeterListening(true)`, Displays included. The payload is the `byte[]` as published (base64 in JSON). Frames are not buffered or replayed: show the newest and treat a gap of about 500 ms as no audio.
+One frame from [`PublishVuLevels`](#publishvulevelsbands), sent only to connections that called `SetVuMeterListening(true)`, Displays included. The payload is the `byte[]` as published (base64 in JSON). Frames are not buffered or replayed: show the newest and treat a gap of about 500 ms as no audio. The Cantus client draws its visualizer from these frames at most 30 times a second and never invents frames between them.
 
 ### `ReceiveVuLevelsDemand`
 Sent to the owner's Session connections when the owner gets their first VU meter listener (`true`) or loses their last (`false`), and to a Session connection on connect while a listener exists. A capturing client publishes only while the last value it got is `true`, and should assume `false` after any reconnect until told otherwise.

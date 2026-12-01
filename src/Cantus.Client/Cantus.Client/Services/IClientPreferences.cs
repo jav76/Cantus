@@ -39,6 +39,12 @@ public interface IClientPreferences
     /// <summary>The meter's level source, or null for the platform default.</summary>
     VuMeterSource? VuMeterSource { get; set; }
 
+    /// <summary>Audio visualizer on tracks without lyrics. On by default.</summary>
+    bool IsVisualizerEnabled { get; set; }
+
+    /// <summary>The visualizer style. Auto by default.</summary>
+    VisualizerStyle VisualizerStyle { get; set; }
+
     /// <summary>Device latency compensation, clamped to the supported range on read and write.</summary>
     int LatencyCompensationMs { get; set; }
 }

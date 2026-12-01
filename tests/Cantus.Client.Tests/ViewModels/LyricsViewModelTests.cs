@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Cantus.Client.Icons;
 using Cantus.Client.Models;
 using Cantus.Client.Services;
+using Cantus.Client.Tests.Services;
 using Cantus.Client.ViewModels;
 using Cantus.Core.Models;
 using FluentAssertions;
@@ -16,6 +17,9 @@ namespace Cantus.Client.Tests.ViewModels;
 
 public sealed class LyricsViewModelTests
 {
+    private const string VISUALIZER_TRACK_ID = "track-without-lyrics";
+    private const float VISUALIZER_LOUD_LEVEL = 0.6f;
+
     [Fact]
     public void FindActiveLineIndex_WithNoLines_ReturnsMinusOne()
     {
@@ -1226,6 +1230,290 @@ public sealed class LyricsViewModelTests
         // Assert
         notified.Should().Contain(nameof(PlaybackTransport.ShuffleButtonForeground));
         notified.Should().Contain(nameof(PlaybackTransport.RepeatButtonForeground));
+    }
+
+    [Fact]
+    public void VisualizerToggleVisibility_TrackWithoutLyrics_IsVisible()
+    {
+        // Arrange
+        (SignalRPlaybackClient client, LyricsViewModel vm, _) = CreateVisualizerStage(VuMeterSource.SystemAudio);
+
+        // Act
+        RaiseTrack(client);
+
+        // Assert
+        vm.VisualizerToggleVisibility.Should().Be(Visibility.Visible);
+        vm.VisualizerStyleToggleVisibility.Should().Be(Visibility.Visible);
+        vm.VisualizerStyleText.Should().Be("Auto");
+        vm.Visualizer.State.Should().NotBe(VisualizerState.Off);
+    }
+
+    [Fact]
+    public void VisualizerToggleVisibility_NoTrack_IsCollapsed()
+    {
+        // Arrange
+        (SignalRPlaybackClient client, LyricsViewModel vm, _) = CreateVisualizerStage(VuMeterSource.SystemAudio);
+
+        // Act
+        client.RaisePlaybackStateReceived(new PlaybackStatePayload { TimestampUtc = DateTimeOffset.UtcNow });
+
+        // Assert
+        vm.VisualizerToggleVisibility.Should().Be(Visibility.Collapsed);
+        vm.VisualizerStyleToggleVisibility.Should().Be(Visibility.Collapsed);
+        vm.Visualizer.State.Should().Be(VisualizerState.Off);
+    }
+
+    [Fact]
+    public void VisualizerToggleVisibility_HasLyrics_IsCollapsed()
+    {
+        // Arrange
+        (SignalRPlaybackClient client, LyricsViewModel vm, _) = CreateVisualizerStage(VuMeterSource.SystemAudio);
+        RaiseTrack(client);
+        List<string> notified = new();
+        vm.PropertyChanged += (s, e) => notified.Add(e.PropertyName ?? string.Empty);
+
+        // Act
+        client.RaiseLyricsReceived(new LyricsPayload
+        {
+            TrackId = VISUALIZER_TRACK_ID,
+            Lines = new List<LyricLinePayload> { new() { TimestampMs = 1000, Text = "line" } },
+        });
+
+        // Assert
+        vm.VisualizerToggleVisibility.Should().Be(Visibility.Collapsed);
+        vm.VisualizerStyleToggleVisibility.Should().Be(Visibility.Collapsed);
+        vm.EmptyStateVisibility.Should().Be(Visibility.Collapsed);
+        vm.Visualizer.State.Should().Be(VisualizerState.Off);
+        notified.Should().Contain(nameof(LyricsViewModel.VisualizerToggleVisibility));
+        notified.Should().Contain(nameof(LyricsViewModel.EmptyStateVisibility));
+    }
+
+    [Fact]
+    public async Task EmptyStateVisibility_VisualizerLive_IsCollapsed()
+    {
+        // Arrange
+        (SignalRPlaybackClient client, LyricsViewModel vm, FakeAudioLevelSourceProvider provider) =
+            CreateVisualizerStage(VuMeterSource.SystemAudio);
+        RaiseTrack(client);
+        await vm.VuMeter.ActivateAsync();
+        Array.Fill(provider.Created[^1].Bands, VISUALIZER_LOUD_LEVEL);
+        List<string> notified = new();
+        vm.PropertyChanged += (s, e) => notified.Add(e.PropertyName ?? string.Empty);
+
+        // Act
+        vm.AdvancePlayback();
+
+        // Assert
+        vm.Visualizer.State.Should().Be(VisualizerState.Live);
+        vm.EmptyStateVisibility.Should().Be(Visibility.Collapsed);
+        vm.VisualizerSurfaceVisibility.Should().Be(Visibility.Visible);
+        vm.VisualizerCaptionVisibility.Should().Be(Visibility.Visible);
+        vm.VisualizerCaptionText.Should().Be("No Lyrics Found · System audio");
+        vm.VisualizerHintVisibility.Should().Be(Visibility.Collapsed);
+        notified.Should().Contain(nameof(LyricsViewModel.EmptyStateVisibility));
+        notified.Should().Contain(nameof(LyricsViewModel.VisualizerSurfaceVisibility));
+    }
+
+    [Fact]
+    public async Task EmptyStateVisibility_VisualizerNotLive_IsVisible()
+    {
+        // Arrange: the source runs but only ever delivers silence.
+        (SignalRPlaybackClient client, LyricsViewModel vm, _) = CreateVisualizerStage(VuMeterSource.SystemAudio);
+        RaiseTrack(client);
+        await vm.VuMeter.ActivateAsync();
+
+        // Act
+        vm.AdvancePlayback();
+
+        // Assert
+        vm.Visualizer.State.Should().Be(VisualizerState.Waiting);
+        vm.EmptyStateVisibility.Should().Be(Visibility.Visible);
+        vm.VisualizerSurfaceVisibility.Should().Be(Visibility.Collapsed);
+        vm.VisualizerCaptionVisibility.Should().Be(Visibility.Collapsed);
+        vm.VisualizerHintVisibility.Should().Be(Visibility.Visible);
+        vm.VisualizerHintText.Should().Be("Visualizer: waiting for sound from system audio.");
+        vm.VisualizerSourcePickerVisibility.Should().Be(Visibility.Visible);
+    }
+
+    [Fact]
+    public async Task VisualizerSourcePickerVisibility_SilentSourceWithSeekBarMeterOff_StillOffersAPicker()
+    {
+        // Arrange: the menu picker follows the seek bar meter, so the stage is the only way out.
+        ClientPreferences preferences = new(new InMemorySettingsStore())
+        {
+            IsVuMeterEnabled = false,
+        };
+        (SignalRPlaybackClient client, LyricsViewModel vm, _) = CreateVisualizerStage(
+            new FakeAudioLevelSourceProvider(VuMeterSource.SystemAudio),
+            preferences);
+        RaiseTrack(client);
+        await vm.VuMeter.ActivateAsync();
+
+        // Act
+        vm.AdvancePlayback();
+
+        // Assert
+        vm.Visualizer.State.Should().Be(VisualizerState.Waiting);
+        vm.VuMeter.SourcePickerVisibility.Should().Be(Visibility.Collapsed);
+        vm.VisualizerSourcePickerVisibility.Should().Be(Visibility.Visible);
+    }
+
+    [Fact]
+    public async Task SessionRevoked_WithALyriclessTrackLive_TakesTheVisualizerOffTheStage()
+    {
+        // Arrange: a revoke keeps the transport's last poll, which still names a playing track.
+        (SignalRPlaybackClient client, LyricsViewModel vm, FakeAudioLevelSourceProvider provider) =
+            CreateVisualizerStage(VuMeterSource.SystemAudio);
+        client.RaiseAuthSessionReceived(new AuthorizedSessionPayload { Id = "user-1", DisplayName = "Alice" });
+        client.RaisePlaybackStateReceived(new PlaybackStatePayload
+        {
+            CurrentTrack = new TrackInfoPayload { Id = VISUALIZER_TRACK_ID, Title = "Song", Artist = "Artist", DurationMs = 180000 },
+            IsPlaying = true,
+            ActiveUserId = "user-1",
+            TimestampUtc = DateTimeOffset.UtcNow,
+        });
+        await vm.VuMeter.ActivateAsync();
+        Array.Fill(provider.Created[^1].Bands, VISUALIZER_LOUD_LEVEL);
+        vm.AdvancePlayback();
+        vm.Visualizer.State.Should().Be(VisualizerState.Live);
+
+        // Act
+        client.RaiseSessionRevoked("user-1");
+        vm.AdvancePlayback();
+
+        // Assert
+        vm.CurrentTitle.Should().Be("No Track Playing");
+        vm.Visualizer.State.Should().Be(VisualizerState.Off);
+        vm.VisualizerToggleVisibility.Should().Be(Visibility.Collapsed);
+        vm.VisualizerSurfaceVisibility.Should().Be(Visibility.Collapsed);
+
+        // Act: the next playback state puts the track back on the stage.
+        RaiseTrack(client);
+
+        // Assert
+        vm.VisualizerToggleVisibility.Should().Be(Visibility.Visible);
+    }
+
+    [Fact]
+    public void EmptyStateVisibility_NoSourcePicked_OffersTheSourcePicker()
+    {
+        // Arrange
+        (SignalRPlaybackClient client, LyricsViewModel vm, _) = CreateVisualizerStage(VuMeterSource.None);
+
+        // Act
+        RaiseTrack(client);
+
+        // Assert
+        vm.EmptyStateVisibility.Should().Be(Visibility.Visible);
+        vm.VisualizerHintText.Should().Be("Visualizer: no audio source picked.");
+        vm.VisualizerHintVisibility.Should().Be(Visibility.Visible);
+        vm.VisualizerSourcePickerVisibility.Should().Be(Visibility.Visible);
+    }
+
+    [Fact]
+    public void VisualizerStyleToggleVisibility_ToggleOff_IsCollapsed()
+    {
+        // Arrange
+        (SignalRPlaybackClient client, LyricsViewModel vm, _) = CreateVisualizerStage(VuMeterSource.SystemAudio);
+        RaiseTrack(client);
+        List<string> notified = new();
+        vm.PropertyChanged += (s, e) => notified.Add(e.PropertyName ?? string.Empty);
+
+        // Act
+        vm.ToggleVisualizer();
+
+        // Assert
+        vm.IsVisualizerEnabled.Should().BeFalse();
+        vm.VisualizerToggleVisibility.Should().Be(Visibility.Visible);
+        vm.VisualizerStyleToggleVisibility.Should().Be(Visibility.Collapsed);
+        vm.EmptyStateVisibility.Should().Be(Visibility.Visible);
+        vm.VisualizerHintVisibility.Should().Be(Visibility.Collapsed);
+        vm.VuMeter.Feed.Demand.HasFlag(AudioLevelDemand.Visualizer).Should().BeFalse();
+        notified.Should().Contain(nameof(LyricsViewModel.IsVisualizerEnabled));
+        notified.Should().Contain(nameof(LyricsViewModel.VisualizerStyleToggleVisibility));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ToggleVisualizer_OnWithASourceWaitingForAClick_StartsItFromTheClick(bool isSeekBarMeterOn)
+    {
+        // Arrange: a browser share that cannot start without a user gesture.
+        ClientPreferences preferences = new(new InMemorySettingsStore())
+        {
+            IsVisualizerEnabled = false,
+            IsVuMeterEnabled = isSeekBarMeterOn,
+        };
+        FakeAudioLevelSourceProvider provider = new(VuMeterSource.SharedAudio)
+        {
+            StartResult = AudioLevelSourceStartResult.NeedsUserAction,
+        };
+        (SignalRPlaybackClient client, LyricsViewModel vm, _) = CreateVisualizerStage(provider, preferences);
+        RaiseTrack(client);
+        await vm.VuMeter.ActivateAsync();
+        provider.Created.Clear();
+
+        // Act
+        vm.ToggleVisualizer();
+
+        // Assert
+        vm.IsVisualizerEnabled.Should().BeTrue();
+        provider.Created.Should().NotBeEmpty();
+        provider.Created[^1].StartedByUser.Should().BeTrue();
+    }
+
+    [Fact]
+    public void CycleVisualizerStyle_StepsTheStyleAndNotifiesItsText()
+    {
+        // Arrange
+        (SignalRPlaybackClient client, LyricsViewModel vm, _) = CreateVisualizerStage(VuMeterSource.SystemAudio);
+        RaiseTrack(client);
+        List<string> notified = new();
+        vm.PropertyChanged += (s, e) => notified.Add(e.PropertyName ?? string.Empty);
+
+        // Act
+        vm.CycleVisualizerStyle();
+
+        // Assert
+        vm.VisualizerStyleText.Should().Be("Vortex");
+        notified.Should().Contain(nameof(LyricsViewModel.VisualizerStyleText));
+    }
+
+    private static (SignalRPlaybackClient Client, LyricsViewModel Vm, FakeAudioLevelSourceProvider Provider)
+        CreateVisualizerStage(VuMeterSource source)
+    {
+        return CreateVisualizerStage(
+            new FakeAudioLevelSourceProvider(source),
+            new ClientPreferences(new InMemorySettingsStore()));
+    }
+
+    private static (SignalRPlaybackClient Client, LyricsViewModel Vm, FakeAudioLevelSourceProvider Provider)
+        CreateVisualizerStage(FakeAudioLevelSourceProvider provider, ClientPreferences preferences)
+    {
+        SignalRPlaybackClient client = new();
+        LyricsViewModel vm = new(
+            client,
+            new ThemeManager(),
+            new ResponsiveLayoutManager(),
+            preferences,
+            audioLevelSources: provider);
+        return (client, vm, provider);
+    }
+
+    private static void RaiseTrack(SignalRPlaybackClient client)
+    {
+        client.RaisePlaybackStateReceived(new PlaybackStatePayload
+        {
+            CurrentTrack = new TrackInfoPayload
+            {
+                Id = VISUALIZER_TRACK_ID,
+                Title = "Song",
+                Artist = "Artist",
+                DurationMs = 180000,
+            },
+            IsPlaying = true,
+            TimestampUtc = DateTimeOffset.UtcNow,
+        });
     }
 
     /// <summary>

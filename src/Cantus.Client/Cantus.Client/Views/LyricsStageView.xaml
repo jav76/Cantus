@@ -60,13 +60,49 @@
                             <TextBlock Text="{x:Bind ViewModel.ModeToggleText, Mode=OneWay}" FontSize="11" Visibility="{x:Bind ModeLabelVisibility, Mode=OneWay}" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" />
                         </StackPanel>
                     </Button>
+
+                    <!-- Visualizer Toggle Button (only on a track without lyrics, where the three above are hidden) -->
+                    <Button Click="OnToggleVisualizerClicked"
+                            Background="{x:Bind GetAutoScrollButtonBackground(ViewModel.IsVisualizerEnabled), Mode=OneWay}"
+                            BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,5"
+                            Visibility="{x:Bind ViewModel.VisualizerToggleVisibility, Mode=OneWay}"
+                            ToolTipService.ToolTip="Toggle the audio visualizer for tracks without lyrics">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <views:CantusIcon Kind="Visualizer" Size="14" Foreground="{x:Bind Theme.PrimaryAccentBrush, Mode=OneWay}" />
+                            <TextBlock Text="Visualizer" FontSize="11" Visibility="{x:Bind ModeLabelVisibility, Mode=OneWay}" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Visualizer Style Button -->
+                    <Button Click="OnCycleVisualizerStyleClicked"
+                            Background="#15FFFFFF"
+                            BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,5"
+                            Visibility="{x:Bind ViewModel.VisualizerStyleToggleVisibility, Mode=OneWay}"
+                            ToolTipService.ToolTip="Change the visualizer style">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <views:CantusIcon Kind="VisualizerStyle" Size="14" Foreground="{x:Bind Theme.PrimaryAccentBrush, Mode=OneWay}" />
+                            <TextBlock Text="{x:Bind ViewModel.VisualizerStyleText, Mode=OneWay}" FontSize="11" Visibility="{x:Bind ModeLabelVisibility, Mode=OneWay}" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Grid>
 
             <!-- Main Lyrics Presentation Area -->
             <Grid Grid.Row="1" x:Name="LyricsPresentationContainer" SizeChanged="OnPresentationContainerSizeChanged">
+                <!-- Audio visualizer for tracks without lyrics. It takes the placeholder's place only while
+                     real audio is drawing on it, and fades to transparent inside its own bounds. -->
+                <views:VisualizerView x:Name="StageVisualizer"
+                                      Visualizer="{x:Bind ViewModel.Visualizer, Mode=OneWay}"
+                                      Visibility="{x:Bind ViewModel.VisualizerSurfaceVisibility, Mode=OneWay}" />
+
                 <!-- Empty / No Lyrics Placeholder -->
-                <StackPanel Visibility="{x:Bind GetEmptyStateVisibility(ViewModel.HasLyrics), Mode=OneWay}"
+                <StackPanel Visibility="{x:Bind ViewModel.EmptyStateVisibility, Mode=OneWay}"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
                             Spacing="16">
@@ -85,6 +121,27 @@
                                HorizontalAlignment="Center"
                                TextWrapping="Wrap"
                                TextAlignment="Center" />
+                    <!-- Why the visualizer is not drawing, when it is on and has something to say -->
+                    <TextBlock Text="{x:Bind ViewModel.VisualizerHintText, Mode=OneWay}"
+                               Visibility="{x:Bind ViewModel.VisualizerHintVisibility, Mode=OneWay}"
+                               FontSize="{x:Bind GetEmptySubtitleSize(Layout.CurrentBreakpoint), Mode=OneWay}"
+                               Foreground="{x:Bind Theme.TextMutedBrush, Mode=OneWay}"
+                               HorizontalAlignment="Center"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center" />
+                    <Button Click="OnChooseVisualizerSourceClicked"
+                            Visibility="{x:Bind ViewModel.VisualizerSourcePickerVisibility, Mode=OneWay}"
+                            HorizontalAlignment="Center"
+                            Background="#15FFFFFF"
+                            BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,5">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <views:CantusIcon Kind="Visualizer" Size="14" Foreground="{x:Bind Theme.PrimaryAccentBrush, Mode=OneWay}" />
+                            <TextBlock Text="Choose audio source" FontSize="11" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
 
                 <!-- Static Plain Lyrics View -->
@@ -178,6 +235,26 @@
                                FontSize="13"
                                FontFamily="{StaticResource CantusTextSemiBoldFontFamily}"
                                Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" />
+                </Border>
+
+                <!-- Visualizer Caption: what the placeholder would have said, and where the levels come from -->
+                <Border Visibility="{x:Bind ViewModel.VisualizerCaptionVisibility, Mode=OneWay}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,0,16"
+                        Background="{x:Bind Theme.SurfaceCardBrush, Mode=OneWay}"
+                        BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}"
+                        BorderThickness="1"
+                        CornerRadius="18"
+                        Padding="14,8"
+                        IsHitTestVisible="False">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <views:CantusIcon Kind="MusicNote" Size="13" Foreground="{x:Bind Theme.TextMutedBrush, Mode=OneWay}" />
+                        <TextBlock Text="{x:Bind ViewModel.VisualizerCaptionText, Mode=OneWay}"
+                                   FontSize="13"
+                                   FontFamily="{StaticResource CantusTextSemiBoldFontFamily}"
+                                   Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" />
+                    </StackPanel>
                 </Border>
 
                 <!-- Floating Resume Autoscroll Button -->

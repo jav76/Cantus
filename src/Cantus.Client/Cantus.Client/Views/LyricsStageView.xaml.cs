@@ -508,15 +508,47 @@ public sealed partial class LyricsStageView : UserControl
         ViewModel?.ToggleKaraokeMode();
     }
 
+    private void OnToggleVisualizerClicked(object sender, RoutedEventArgs e)
+    {
+        ViewModel?.ToggleVisualizer();
+    }
+
+    private void OnCycleVisualizerStyleClicked(object sender, RoutedEventArgs e)
+    {
+        ViewModel?.CycleVisualizerStyle();
+    }
+
+    // The menu is built on each click, which is also the user gesture a browser source needs to start.
+    private void OnChooseVisualizerSourceClicked(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not LyricsViewModel viewModel || sender is not FrameworkElement anchor)
+        {
+            return;
+        }
+
+        VuMeterViewModel meter = viewModel.VuMeter;
+        MenuFlyout flyout = new();
+        foreach (VuMeterSource source in meter.AvailableSources)
+        {
+            if (source == VuMeterSource.None)
+            {
+                continue;
+            }
+
+            MenuFlyoutItem item = new() { Text = source.GetDisplayName() };
+            item.Click += (s, args) => meter.SelectSource(source);
+            flyout.Items.Add(item);
+        }
+
+        flyout.ShowAt(anchor);
+    }
+
     public SolidColorBrush GetAutoScrollButtonBackground(bool? isAutoScrollEnabled = null)
     {
         return isAutoScrollEnabled.GetValueOrDefault()
             ? new SolidColorBrush(Color.FromArgb(50, 255, 255, 255))
             : new SolidColorBrush(Color.FromArgb(16, 255, 255, 255));
     }
-
-    public Visibility GetEmptyStateVisibility(bool? hasLyrics = null)
-        => hasLyrics.GetValueOrDefault() ? Visibility.Collapsed : Visibility.Visible;
 
     public Visibility GetLyricsVisibility(bool? hasLyrics = null)
         => hasLyrics.GetValueOrDefault() ? Visibility.Visible : Visibility.Collapsed;

@@ -62,11 +62,13 @@ PHOSPHOR_SHA256 = {
     "sign-out": "5d4b41197d675e395e3b55b3faf8a9db782497feaa89034a3a4fb21bb84b58a5",
     "skip-back": "20f318558e166d5dea09fb854a1bbc199e9891b17febed640e912a6ee4712d37",
     "skip-forward": "52f1ed5a89f1a38bf8537b38bd2da0501e396fc4cb03a2cdde38d248ceb03fbe",
+    "sparkle": "cd456c1da45dfd67728ec75bb70ffbe55c576b1aed25a0f12f64ae6d0af6d067",
     "speaker-high": "caca5fc1ee8489ac19232301d2c96f6d4048802491d75d761bbb89d5c98e459d",
     "swap": "8d9a481c5042552cede51fff91e460bba77b466da65e326a51f7247de857fd28",
     "text-align-left": "4d166977720d3beb386288a8607fbb36134fef06fdd99496ab09cf2d2da211b5",
     "trash": "e6a830c0409f9e101e3695c981eef98427d39fd01f502b9cbd6900930b01f19c",
     "user": "787434f7fef95f20e137d309d3c6b8b471548c55c9dfc137ae10625d70959d11",
+    "waveform": "8f6a47cff9b0fb3a8f25fe411b9cc1b24d063d6577c8d07cc53b0e9b080afaa0",
     "x": "7397b15e1fa66eaf6ff9b59fe91d483cb5c3bcf75b2fe052097ab6f0593b513a",
 }
 
@@ -91,6 +93,8 @@ ICONS = {
     "ResumeAutoScroll": ("arrow-line-down", "Resume autoscroll pill"),
     "Check": ("check", "Autoscroll on"),
     "Close": ("x", "Autoscroll off, No lyrics"),
+    "Visualizer": ("waveform", "Visualizer toggle on the lyrics stage"),
+    "VisualizerStyle": ("sparkle", "Visualizer style button"),
     "Search": ("magnifying-glass", "Find a song by lyrics"),
     "Palette": ("palette", "Theme menu and theme toast"),
     "ChevronDown": ("caret-down", "Dropdown hint on the theme button"),

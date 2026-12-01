@@ -397,6 +397,38 @@
             };
         })();
 
+        // Pixels for the lyrics stage visualizer (Views/Visualizer/VisualizerSurface.Wasm.cs).
+        // The canvas keeps the picture's own small size; the element's CSS size stretches it.
+        globalThis.CantusVisualizer = {
+            blit: function(id, view, width, height) {
+                var canvas = document.getElementById(id);
+                if (!canvas) { return; }
+                var state = canvas.cantusVisualizer;
+                if (!state || state.width !== width || state.height !== height) {
+                    canvas.width = width;
+                    canvas.height = height;
+                    var context = canvas.getContext("2d");
+                    var image = context.createImageData(width, height);
+                    // copyTo only accepts a Uint8Array and image.data is a clamped one, so the
+                    // copy goes through a second view of the same buffer: no allocation per frame.
+                    state = canvas.cantusVisualizer = {
+                        width: width,
+                        height: height,
+                        context: context,
+                        image: image,
+                        bytes: new Uint8Array(image.data.buffer)
+                    };
+                }
+                view.copyTo(state.bytes);
+                state.context.putImageData(state.image, 0, 0);
+            },
+            clear: function(id) {
+                var canvas = document.getElementById(id);
+                var state = canvas && canvas.cantusVisualizer;
+                if (state) { state.context.clearRect(0, 0, state.width, state.height); }
+            }
+        };
+
         // Uno's DOM renderer creates <img> elements without an alt attribute. Each one takes the accessible
         // name of its Image control (AutomationProperties.Name, on the parent element), or is marked decorative.
         (function() {
