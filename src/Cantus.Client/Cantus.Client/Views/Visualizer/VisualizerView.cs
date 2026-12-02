@@ -5,7 +5,6 @@ using Cantus.Client.ViewModels;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace Cantus.Client.Views;
 
@@ -204,30 +203,7 @@ public sealed partial class VisualizerView : Grid
         visualizer.SetViewport(ActualWidth, ActualHeight, isSettled: _surface is null || !_surface.HasContent);
     }
 
-    /// <summary>
-    /// False while this view or any ancestor is collapsed, or it is not in a window. A
-    /// collapsed layout keeps its last size, so the size alone cannot tell.
-    /// </summary>
-    private bool IsEffectivelyVisible()
-    {
-        if (XamlRoot is null)
-        {
-            return false;
-        }
-
-        DependencyObject? node = this;
-        while (node is not null)
-        {
-            if (node is UIElement { Visibility: Visibility.Collapsed })
-            {
-                return false;
-            }
-
-            node = VisualTreeHelper.GetParent(node);
-        }
-
-        return true;
-    }
+    private bool IsEffectivelyVisible() => VisualTreeVisibility.IsEffectivelyVisible(this);
 #else
     private static bool IsHostSupported => VisualizerSurface.IsSupported;
 

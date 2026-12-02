@@ -19,7 +19,8 @@ namespace Cantus.Client.Views;
 /// frequency) spread across that part. A horizontal gradient carries each band's
 /// <see cref="VuMeterViewModel.GetBarOpacity"/> as the accent colour's alpha, so quiet
 /// frequencies fade smoothly into a clear seek bar. Redrawn only when the meter raises
-/// <see cref="VuMeterViewModel.LevelsUpdated"/> or the played edge moves half a pixel.
+/// <see cref="VuMeterViewModel.LevelsUpdated"/> or the played edge moves half a pixel, and only
+/// while it is on screen: every layout holds a meter, and the hidden ones stay loaded.
 /// </summary>
 public sealed partial class VuMeterBars : Canvas
 {
@@ -55,11 +56,18 @@ public sealed partial class VuMeterBars : Canvas
             typeof(VuMeterBars),
             new PropertyMetadata(null, (d, e) => ((VuMeterBars)d).WatchBrushes()));
 
-    private readonly Path _shape = new();
     private readonly BrushColor _barColor;
     private readonly BrushColor _peakColor;
+    private readonly FrameworkElement _host;
+#if HAS_UNO && !__WASM__
+    private readonly VuMeterSurface? _surface;
+#endif
+    private readonly Path? _shape;
+    private LinearGradientBrush? _fill;
+    private Color[] _bandColors = [];
     private VuMeterViewModel? _subscribed;
     private double _drawnWidth = -1;
+    private bool _hasShape;
     private bool _isLoaded;
 
     public VuMeterBars()
@@ -67,12 +75,25 @@ public sealed partial class VuMeterBars : Canvas
         IsHitTestVisible = false;
         _barColor = new BrushColor(() => Redraw(force: true));
         _peakColor = new BrushColor(() => Redraw(force: true));
-        Children.Add(_shape);
+#if HAS_UNO && !__WASM__
+        if (VuMeterSurface.IsSupported)
+        {
+            _surface = new VuMeterSurface();
+            _host = _surface;
+        }
+        else
+#endif
+        {
+            _shape = new Path();
+            _host = _shape;
+        }
+
+        Children.Add(_host);
         SizeChanged += (s, e) =>
         {
-            // The shape always covers the whole meter, so its layout never depends on the geometry.
-            _shape.Width = e.NewSize.Width;
-            _shape.Height = e.NewSize.Height;
+            // The host always covers the whole meter, so its layout never depends on the geometry.
+            _host.Width = e.NewSize.Width;
+            _host.Height = e.NewSize.Height;
             Redraw(force: true);
         };
         Loaded += (s, e) =>
@@ -172,6 +193,13 @@ public sealed partial class VuMeterBars : Canvas
 
     private void Redraw(bool force)
     {
+        if (!VisualTreeVisibility.IsEffectivelyVisible(this))
+        {
+            _drawnWidth = -1;
+            ClearShape();
+            return;
+        }
+
         double playedWidth = Math.Clamp(Progress, 0, 1) * ActualWidth;
         if (!force && Math.Abs(playedWidth - _drawnWidth) < MIN_WIDTH_CHANGE)
         {
@@ -182,29 +210,86 @@ public sealed partial class VuMeterBars : Canvas
         ReadOnlySpan<float> levels = _subscribed is null ? ReadOnlySpan<float>.Empty : _subscribed.Levels;
         if (playedWidth < 1 || ActualHeight <= 0 || levels.Length < 2 || IsAtRest(levels))
         {
-            _shape.Data = null;
+            ClearShape();
             return;
         }
 
-        string pathData = VuMeterOutline.ToPathData(VuMeterOutline.Build(levels, playedWidth, ActualHeight));
-        _shape.Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), pathData);
-        _shape.Fill = BuildFill(levels, _subscribed!.PeakGlow);
+        Point[] outline = VuMeterOutline.Build(levels, playedWidth, ActualHeight);
+        ReadOnlySpan<Color> bandColors = ComputeBandColors(levels, _subscribed!.PeakGlow);
+        _hasShape = true;
+#if HAS_UNO && !__WASM__
+        if (_surface is not null)
+        {
+            _surface.Draw(outline, bandColors, playedWidth);
+            return;
+        }
+#endif
+        _shape!.Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), VuMeterOutline.ToPathData(outline));
+        UpdateFill(bandColors);
     }
 
-    /// <summary>A new brush each frame: Skia caches a gradient's shader, so edited stops would not show.</summary>
-    private LinearGradientBrush BuildFill(ReadOnlySpan<float> levels, ReadOnlySpan<float> peakGlow)
+    private void ClearShape()
     {
-        LinearGradientBrush fill = new() { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-        for (int i = 0; i < levels.Length; i++)
+        if (!_hasShape)
         {
-            fill.GradientStops.Add(new GradientStop
-            {
-                Offset = (double)i / (levels.Length - 1),
-                Color = VuMeterViewModel.GetBandColor(_barColor.Color, _peakColor.Color, levels[i], peakGlow[i]),
-            });
+            return;
         }
 
-        return fill;
+        _hasShape = false;
+#if HAS_UNO && !__WASM__
+        _surface?.Clear();
+#endif
+        if (_shape is not null)
+        {
+            _shape.Data = null;
+        }
+    }
+
+    private ReadOnlySpan<Color> ComputeBandColors(ReadOnlySpan<float> levels, ReadOnlySpan<float> peakGlow)
+    {
+        if (_bandColors.Length != levels.Length)
+        {
+            _bandColors = new Color[levels.Length];
+        }
+
+        for (int i = 0; i < levels.Length; i++)
+        {
+            _bandColors[i] = VuMeterViewModel.GetBandColor(_barColor.Color, _peakColor.Color, levels[i], peakGlow[i]);
+        }
+
+        return _bandColors;
+    }
+
+    /// <summary>
+    /// Keeps one brush and only recolours its stops: Uno retains memory for every gradient
+    /// stop ever created, so a new brush per frame grows the heap for as long as music plays.
+    /// </summary>
+    private void UpdateFill(ReadOnlySpan<Color> bandColors)
+    {
+        if (_fill is null || _fill.GradientStops.Count != bandColors.Length)
+        {
+            _fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+            for (int i = 0; i < bandColors.Length; i++)
+            {
+                _fill.GradientStops.Add(new GradientStop
+                {
+                    Offset = (double)i / (bandColors.Length - 1),
+                    Color = bandColors[i],
+                });
+            }
+
+            _shape!.Fill = _fill;
+            return;
+        }
+
+        for (int i = 0; i < bandColors.Length; i++)
+        {
+            GradientStop stop = _fill.GradientStops[i];
+            if (stop.Color != bandColors[i])
+            {
+                stop.Color = bandColors[i];
+            }
+        }
     }
 
     private static bool IsAtRest(ReadOnlySpan<float> levels)
