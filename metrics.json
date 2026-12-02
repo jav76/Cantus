@@ -1,29 +1,29 @@
 {
   "projectKey": "Cantus",
-  "generatedAt": "2026-11-30T22:41:47Z",
+  "generatedAt": "2026-12-02T00:42:01Z",
   "qualityGate": {
-    "status": "OK",
+    "status": "ERROR",
     "conditions": [
       {
         "status": "OK",
         "metricKey": "new_coverage",
         "comparator": "LT",
         "errorThreshold": "50",
-        "actualValue": "73.4"
+        "actualValue": "73.8"
       },
       {
         "status": "OK",
         "metricKey": "new_duplicated_lines_density",
         "comparator": "GT",
         "errorThreshold": "5",
-        "actualValue": "0.03599"
+        "actualValue": "0.02743"
       },
       {
-        "status": "OK",
+        "status": "ERROR",
         "metricKey": "new_software_quality_reliability_rating",
         "comparator": "GT",
         "errorThreshold": "2",
-        "actualValue": "1"
+        "actualValue": "3"
       },
       {
         "status": "OK",
@@ -35,52 +35,52 @@
     ]
   },
   "measures": {
-    "coverage": "74.6",
-    "reliability_rating": "1.0",
-    "duplicated_lines_density": "0.5",
-    "code_smells": "2718",
+    "coverage": "74.7",
+    "reliability_rating": "3.0",
+    "duplicated_lines_density": "0.4",
+    "code_smells": "3009",
     "software_quality_security_rating": "1.0",
     "security_rating": "1.0",
     "software_quality_security_issues": "0",
-    "software_quality_maintainability_remediation_effort": "195",
+    "software_quality_maintainability_remediation_effort": "221",
     "security_hotspots": "0",
-    "sqale_index": "195",
+    "sqale_index": "221",
     "sqale_rating": "1.0",
-    "bugs": "0",
-    "alert_status": "OK",
-    "software_quality_reliability_issues": "0",
-    "ncloc": "37402",
-    "software_quality_maintainability_issues": "2718",
-    "software_quality_reliability_rating": "1.0",
+    "bugs": "2",
+    "alert_status": "ERROR",
+    "software_quality_reliability_issues": "2",
+    "ncloc": "40547",
+    "software_quality_maintainability_issues": "3009",
+    "software_quality_reliability_rating": "3.0",
     "vulnerabilities": "0",
     "software_quality_maintainability_rating": "1.0"
   },
   "issueSummary": {
-    "totalOpenIssues": 2718,
+    "totalOpenIssues": 3011,
     "openHotspots": 0,
     "sarifResults": 0,
     "bySoftwareQuality": {
-      "RELIABILITY": 0,
+      "RELIABILITY": 2,
       "SECURITY": 0,
-      "MAINTAINABILITY": 2718
+      "MAINTAINABILITY": 3009
     },
     "byImpactSeverity": {
       "BLOCKER": 0,
-      "HIGH": 1,
-      "MEDIUM": 21,
+      "HIGH": 2,
+      "MEDIUM": 24,
       "LOW": 8,
-      "INFO": 2688
+      "INFO": 2977
     },
     "byLegacySeverity": {
       "BLOCKER": 0,
-      "CRITICAL": 1,
-      "MAJOR": 21,
+      "CRITICAL": 2,
+      "MAJOR": 24,
       "MINOR": 8,
-      "INFO": 2688
+      "INFO": 2977
     }
   },
   "totalsReported": {
-    "issues": 2718,
+    "issues": 3011,
     "hotspots": 0
   },
   "repoUrl": "https://github.com/jav76/Cantus"
