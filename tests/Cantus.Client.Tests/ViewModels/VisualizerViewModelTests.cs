@@ -615,6 +615,28 @@ public sealed class VisualizerViewModelTests
     }
 
     [Fact]
+    public async Task Retry_AfterTooSlowWhileStillEnabled_TriesAgain()
+    {
+        // Arrange: the visualizer stays enabled when only one kind of track is switched off and on.
+        Rig rig = await Rig.CreateAsync(VuMeterSource.SystemAudio);
+        rig.Play(LOUD);
+        bool isSlow = true;
+        rig.Visualizer.FrameReady += (s, e) => rig.Visualizer.ReportPaint(isSlow ? 40 : 1);
+        rig.Run(30 * ONE_SECOND_MS);
+        rig.Visualizer.State.Should().Be(VisualizerState.TooSlow);
+        isSlow = false;
+
+        // Act
+        rig.Visualizer.Retry();
+        rig.Play(LOUD);
+        rig.Run(ONE_SECOND_MS);
+
+        // Assert
+        rig.Visualizer.State.Should().Be(VisualizerState.Live);
+        rig.Visualizer.Quality.Tier.Should().Be(VisualizerTier.High);
+    }
+
+    [Fact]
     public async Task CycleStyle_WrapsAndPersistsByName()
     {
         // Arrange

@@ -178,6 +178,11 @@ public sealed partial class MainPage : Page
             ViewModel.Theme.CycleNextTheme();
             e.Handled = true;
         }
+        else if (e.Key == VirtualKey.V)
+        {
+            ViewModel.ToggleVisualizerFromKeyboard();
+            e.Handled = true;
+        }
         else if (e.Key == VirtualKey.M && ViewModel.Layout.IsSmall)
         {
             ViewModel.Layout.CycleMobileView();

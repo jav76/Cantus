@@ -71,7 +71,7 @@ When manual scrolling pauses the display:
 - You can also tap the floating **Resume** button at any time to re-center immediately.
 - Turn the **Autoscroll** toggle off (it then reads **Free Scroll**) to stop the lyrics following the music at all: nothing pauses and nothing resumes until you turn it back on.
 - The **Static View** toggle shows the lyrics as plain text with no highlighting. It then reads **Live Synced**, which switches back.
-- On a track without lyrics these three buttons are replaced by **Visualizer**, which turns the audio [visualizer](theming.md#visualizer) on or off, and a **style** button (Auto, Vortex, Prism, Skyline) that shows while it is on. Both also show in kiosk mode and on a paired Display.
+- **Visualizer** swaps the lyrics for the audio [visualizer](theming.md#visualizer). While it is on, these three buttons are hidden and a **style** button (Auto, Vortex, Prism, Skyline) shows instead. On a track without lyrics only **Visualizer** and the style button show. Both also show in kiosk mode and on a paired Display, which keeps its own choice.
 
 ### 4. Karaoke Underline
 With the **Karaoke** toggle on, an underline fills beneath the active line:
@@ -138,6 +138,7 @@ When the Cantus window is focused, and focus is not in a text field, these keys 
 | <kbd>[</kbd> | **Lyrics Earlier (-50ms)** | Lowers this device's latency compensation, so lyrics render earlier. Use it when lyrics trail the audio. |
 | <kbd>]</kbd> | **Lyrics Later (+50ms)** | Raises this device's latency compensation, so lyrics render later. Use it when lyrics run ahead of the audio. |
 | <kbd>T</kbd> | **Cycle Theme** | Switches to the next theme. To pick one directly, use the **Theme** menu in the header. See [Theming](theming.md). |
+| <kbd>V</kbd> | **Lyrics / Visualizer** | Swaps the lyrics stage between the lyrics and the [visualizer](theming.md#visualizer), like the **Visualizer** button. Does nothing where the button is hidden. |
 | <kbd>M</kbd> | **Cycle Mobile Tab** | On small layouts only: moves between the Lyrics, Track and Sync & Info tabs. |
 
 The <kbd>[</kbd> and <kbd>]</kbd> keys change the device-wide latency compensation (`0` to `1000ms`, default `200ms`), not the per-track **Sync offset**. They also work on a [paired Display](displays.md). See [Timing & Latency Offset Adjustment](timing-and-calibration.md) for how the two adjustments combine. There is no keyboard shortcut to reset either value: use the **Reset** button under **Sync offset** for the track offset.

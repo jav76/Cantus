@@ -26,7 +26,7 @@ flowchart LR
 - **Find a Song by Lyrics**: Type a half-remembered line to find the song, then play or queue it.
 - **No Spotify Account Needed on Linux**: The desktop app can [follow this computer's own players](local-players.md) instead, when the server allows it.
 - **Instrumental Break Detection**: Shows an instrumental countdown during long gaps between lines.
-- **Audio Visualizer**: Tracks without lyrics show a [visualizer](theming.md#visualizer) that moves only with the real audio, in three styles.
+- **Audio Visualizer**: Tracks without lyrics show a [visualizer](theming.md#visualizer) that moves only with the real audio, in three styles. Press <kbd>V</kbd> to swap any track's lyrics for it.
 - **Privacy First**: Your Spotify tokens are stored encrypted on your own server, and Cantus sends no telemetry. Track title, artist, album and duration are sent to the lyrics providers (LRCLIB, and NetEase when enabled) to look up lyrics.
 
 ---

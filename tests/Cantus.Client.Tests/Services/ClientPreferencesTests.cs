@@ -38,6 +38,7 @@ public sealed class ClientPreferencesTests
         preferences.IsVuMeterEnabled.Should().BeTrue();
         preferences.VuMeterSource.Should().BeNull();
         preferences.IsVisualizerEnabled.Should().BeTrue();
+        preferences.IsVisualizerOnLyricTracks.Should().BeFalse();
         preferences.VisualizerStyle.Should().Be(VisualizerStyle.Auto);
         preferences.LatencyCompensationMs.Should().Be(DEFAULT_LATENCY_MS);
     }
@@ -56,6 +57,23 @@ public sealed class ClientPreferencesTests
         // Assert
         reader.IsVisualizerEnabled.Should().BeFalse();
         store.Values["cantus_visualizer"].Should().Be(false);
+    }
+
+    [Fact]
+    public void IsVisualizerOnLyricTracks_RoundTrips_UnderItsOwnKey()
+    {
+        // Arrange
+        InMemorySettingsStore store = new();
+        ClientPreferences writer = new(store);
+
+        // Act
+        writer.IsVisualizerOnLyricTracks = true;
+        ClientPreferences reader = new(store);
+
+        // Assert
+        reader.IsVisualizerOnLyricTracks.Should().BeTrue();
+        reader.IsVisualizerEnabled.Should().BeTrue("the choice for tracks without lyrics is separate");
+        store.Values["cantus_visualizer_lyric_tracks"].Should().Be(true);
     }
 
     [Theory]

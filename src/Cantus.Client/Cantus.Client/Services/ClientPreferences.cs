@@ -15,6 +15,7 @@ public sealed class ClientPreferences : IClientPreferences
     public const bool DEFAULT_BACKGROUND_BLUR_ENABLED = true;
     public const bool DEFAULT_VU_METER_ENABLED = true;
     public const bool DEFAULT_VISUALIZER_ENABLED = true;
+    public const bool DEFAULT_VISUALIZER_ON_LYRIC_TRACKS = false;
     public const VisualizerStyle DEFAULT_VISUALIZER_STYLE = VisualizerStyle.Auto;
 
     private const string KEY_THEME = "cantus_theme";
@@ -28,6 +29,7 @@ public sealed class ClientPreferences : IClientPreferences
     private const string KEY_VU_METER = "cantus_fx_vu_meter";
     private const string KEY_VU_METER_SOURCE = "cantus_vu_meter_source";
     private const string KEY_VISUALIZER = "cantus_visualizer";
+    private const string KEY_VISUALIZER_ON_LYRIC_TRACKS = "cantus_visualizer_lyric_tracks";
     private const string KEY_VISUALIZER_STYLE = "cantus_visualizer_style";
     private const bool DEFAULT_AUTOSCROLL_ENABLED = true;
     private const bool DEFAULT_KARAOKE_ENABLED = true;
@@ -106,6 +108,12 @@ public sealed class ClientPreferences : IClientPreferences
     {
         get => ReadBool(KEY_VISUALIZER) ?? DEFAULT_VISUALIZER_ENABLED;
         set => _store.SetValue(KEY_VISUALIZER, value);
+    }
+
+    public bool IsVisualizerOnLyricTracks
+    {
+        get => ReadBool(KEY_VISUALIZER_ON_LYRIC_TRACKS) ?? DEFAULT_VISUALIZER_ON_LYRIC_TRACKS;
+        set => _store.SetValue(KEY_VISUALIZER_ON_LYRIC_TRACKS, value);
     }
 
     /// <summary>Stored by enum name, so reordering <see cref="Models.VisualizerStyle"/> keeps saved choices.</summary>

@@ -61,7 +61,7 @@
                         </StackPanel>
                     </Button>
 
-                    <!-- Visualizer Toggle Button (only on a track without lyrics, where the three above are hidden) -->
+                    <!-- Visualizer Toggle Button: swaps the lyrics (or the no-lyrics placeholder) for the visualizer -->
                     <Button Click="OnToggleVisualizerClicked"
                             Background="{x:Bind GetAutoScrollButtonBackground(ViewModel.IsVisualizerEnabled), Mode=OneWay}"
                             BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}"
@@ -69,7 +69,7 @@
                             CornerRadius="8"
                             Padding="10,5"
                             Visibility="{x:Bind ViewModel.VisualizerToggleVisibility, Mode=OneWay}"
-                            ToolTipService.ToolTip="Toggle the audio visualizer for tracks without lyrics">
+                            ToolTipService.ToolTip="Show the audio visualizer instead of the lyrics (V)">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <views:CantusIcon Kind="Visualizer" Size="14" Foreground="{x:Bind Theme.PrimaryAccentBrush, Mode=OneWay}" />
                             <TextBlock Text="Visualizer" FontSize="11" Visibility="{x:Bind ModeLabelVisibility, Mode=OneWay}" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" />
@@ -95,7 +95,7 @@
 
             <!-- Main Lyrics Presentation Area -->
             <Grid Grid.Row="1" x:Name="LyricsPresentationContainer" SizeChanged="OnPresentationContainerSizeChanged">
-                <!-- Audio visualizer for tracks without lyrics. It takes the placeholder's place only while
+                <!-- Audio visualizer, in place of the lyrics or the no-lyrics placeholder. It shows only while
                      real audio is drawing on it, and fades to transparent inside its own bounds. -->
                 <views:VisualizerView x:Name="StageVisualizer"
                                       Visualizer="{x:Bind ViewModel.Visualizer, Mode=OneWay}"
