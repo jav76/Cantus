@@ -55,6 +55,7 @@
         <!-- Progress Bar & Timestamps (click to seek; hover shows a scrub thumb and holds the VU meter still) -->
         <StackPanel Spacing="6">
             <Grid x:Name="SeekArea"
+                  views:MobileTabSwipe.BlocksSwipe="True"
                   Background="Transparent"
                   MinHeight="36"
                   IsHitTestVisible="{x:Bind ViewModel.CanUsePlayerControls, Mode=OneWay}"

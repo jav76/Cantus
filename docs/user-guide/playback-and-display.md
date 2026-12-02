@@ -45,6 +45,8 @@ Inside each layout, controls shrink before they overflow:
 
 On small layouts the header keeps only the brand, the connection dot, the account button (hidden on a paired Display) and an overflow menu (**≡**). The overflow menu holds **Find Song by Lyrics** (owners signed in with Spotify only), **Theme** (a submenu with every theme and the effect toggles), **Diagnostics HUD**, **Fullscreen Kiosk (F11)**, **Switch Mobile View** and **Log Out** (hidden on a paired Display). **Switch Mobile View** and <kbd>M</kbd> move between the **Lyrics**, **Track** and **Sync & Info** tabs, like the tab bar.
 
+On a touch screen, swipe left or right across a tab to move to the next or previous tab. The swipe stops at the first and last tab. Scrolling up and down, dragging the seek bar or a slider, and slow drags never switch tabs.
+
 ---
 
 ## Auto-Scrolling & Interactive Controls

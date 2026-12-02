@@ -37,6 +37,7 @@
 
             <!-- Progress Bar (click to seek; hover shows a scrub thumb and holds the VU meter still) -->
             <Grid x:Name="SeekArea"
+                  views:MobileTabSwipe.BlocksSwipe="True"
                   Grid.Column="2"
                   Background="Transparent"
                   MinHeight="28"

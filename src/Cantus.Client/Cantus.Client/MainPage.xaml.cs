@@ -42,6 +42,7 @@ public sealed partial class MainPage : Page
             audioLevelSources: new PlatformAudioLevelSourceProvider(client),
             localPlayback: localPlayback);
         this.InitializeComponent();
+        MobileTabSwipe.Attach(MobileTabContent, ViewModel.Layout);
         OpenPairLink();
 
         this.Loaded += async (s, e) =>
