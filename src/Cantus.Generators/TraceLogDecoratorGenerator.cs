@@ -53,42 +53,14 @@ public class TraceLogDecoratorGenerator : IIncrementalGenerator
             return null;
         }
 
-        AttributeData? traceLogAttr = typeSymbol.GetAttributes()
-            .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == TraceLogAttributeName
-                              || a.AttributeClass?.Name == "TraceLogAttribute"
-                              || a.AttributeClass?.Name == "TraceLog");
+        AttributeData? traceLogAttr = typeSymbol.GetAttributes().FirstOrDefault(IsTraceLogAttribute);
 
         if (traceLogAttr is null)
         {
             return null;
         }
 
-        bool captureParams = true;
-        bool captureReturn = true;
-
-        foreach (KeyValuePair<string, TypedConstant> namedArg in traceLogAttr.NamedArguments)
-        {
-            if (namedArg.Key == "CaptureParameters" && namedArg.Value.Value is bool cp)
-            {
-                captureParams = cp;
-            }
-            else if (namedArg.Key == "CaptureReturnValue" && namedArg.Value.Value is bool cr)
-            {
-                captureReturn = cr;
-            }
-        }
-
-        if (traceLogAttr.ConstructorArguments.Length >= 2)
-        {
-            if (traceLogAttr.ConstructorArguments[0].Value is bool cp)
-            {
-                captureParams = cp;
-            }
-            if (traceLogAttr.ConstructorArguments[1].Value is bool cr)
-            {
-                captureReturn = cr;
-            }
-        }
+        ReadCaptureOptions(traceLogAttr, out bool captureParams, out bool captureReturn);
 
         string fullInterfaceName = typeSymbol.ToDisplayString(TypeDisplayFormat);
         string interfaceName = typeSymbol.Name;
@@ -96,9 +68,7 @@ public class TraceLogDecoratorGenerator : IIncrementalGenerator
             ? string.Empty
             : typeSymbol.ContainingNamespace.ToDisplayString();
 
-        string decoratorClassName = interfaceName.StartsWith("I") && interfaceName.Length > 1
-            ? $"TraceLogging{interfaceName.Substring(1)}Decorator"
-            : $"TraceLogging{interfaceName}Decorator";
+        string decoratorClassName = GetDecoratorClassName(interfaceName);
 
         List<MethodModel> methods = new List<MethodModel>();
         List<PropertyModel> properties = new List<PropertyModel>();
@@ -109,64 +79,7 @@ public class TraceLogDecoratorGenerator : IIncrementalGenerator
         {
             foreach (ISymbol member in iface.GetMembers())
             {
-                if (member is IMethodSymbol method && method.MethodKind == MethodKind.Ordinary)
-                {
-                    List<ParameterModel> parameters = new List<ParameterModel>();
-                    foreach (IParameterSymbol param in method.Parameters)
-                    {
-                        bool isRedacted = param.GetAttributes().Any(a =>
-                            a.AttributeClass?.ToDisplayString() == RedactAttributeName
-                            || a.AttributeClass?.Name == "RedactAttribute"
-                            || a.AttributeClass?.Name == "Redact");
-
-                        string? defaultValue = null;
-                        if (param.HasExplicitDefaultValue)
-                        {
-                            defaultValue = param.ExplicitDefaultValue switch
-                            {
-                                null => "default",
-                                string s => $"\"{s}\"",
-                                bool b => b ? "true" : "false",
-                                _ => param.ExplicitDefaultValue.ToString()
-                            };
-                        }
-
-                        parameters.Add(new ParameterModel(
-                            param.Name,
-                            param.Type.ToDisplayString(TypeDisplayFormat),
-                            param.RefKind,
-                            isRedacted,
-                            defaultValue));
-                    }
-
-                    string returnTypeStr = method.ReturnType.ToDisplayString(TypeDisplayFormat);
-                    bool isAsync = returnTypeStr.StartsWith("global::System.Threading.Tasks.Task")
-                                || returnTypeStr.StartsWith("global::System.Threading.Tasks.ValueTask");
-                    bool hasReturnValue = returnTypeStr != "void"
-                                       && returnTypeStr != "global::System.Threading.Tasks.Task"
-                                       && returnTypeStr != "global::System.Threading.Tasks.ValueTask";
-
-                    methods.Add(new MethodModel(
-                        method.Name,
-                        returnTypeStr,
-                        isAsync,
-                        hasReturnValue,
-                        parameters.ToImmutableArray()));
-                }
-                else if (member is IPropertySymbol prop)
-                {
-                    properties.Add(new PropertyModel(
-                        prop.Name,
-                        prop.Type.ToDisplayString(TypeDisplayFormat),
-                        prop.GetMethod is not null,
-                        prop.SetMethod is not null));
-                }
-                else if (member is IEventSymbol evt)
-                {
-                    events.Add(new EventModel(
-                        evt.Name,
-                        evt.Type.ToDisplayString(TypeDisplayFormat)));
-                }
+                AddMember(member, methods, properties, events);
             }
         }
 
@@ -180,6 +93,131 @@ public class TraceLogDecoratorGenerator : IIncrementalGenerator
             methods.ToImmutableArray(),
             properties.ToImmutableArray(),
             events.ToImmutableArray());
+    }
+
+    private static bool IsTraceLogAttribute(AttributeData attribute)
+    {
+        return attribute.AttributeClass?.ToDisplayString() == TraceLogAttributeName
+            || attribute.AttributeClass?.Name == "TraceLogAttribute"
+            || attribute.AttributeClass?.Name == "TraceLog";
+    }
+
+    private static bool IsRedactAttribute(AttributeData attribute)
+    {
+        return attribute.AttributeClass?.ToDisplayString() == RedactAttributeName
+            || attribute.AttributeClass?.Name == "RedactAttribute"
+            || attribute.AttributeClass?.Name == "Redact";
+    }
+
+    // Constructor arguments are read after named arguments, so they win when both are present.
+    private static void ReadCaptureOptions(AttributeData traceLogAttr, out bool captureParams, out bool captureReturn)
+    {
+        captureParams = true;
+        captureReturn = true;
+
+        foreach (KeyValuePair<string, TypedConstant> namedArg in traceLogAttr.NamedArguments)
+        {
+            if (namedArg.Key == "CaptureParameters" && namedArg.Value.Value is bool cp)
+            {
+                captureParams = cp;
+            }
+            else if (namedArg.Key == "CaptureReturnValue" && namedArg.Value.Value is bool cr)
+            {
+                captureReturn = cr;
+            }
+        }
+
+        if (traceLogAttr.ConstructorArguments.Length < 2)
+        {
+            return;
+        }
+
+        if (traceLogAttr.ConstructorArguments[0].Value is bool ctorParams)
+        {
+            captureParams = ctorParams;
+        }
+        if (traceLogAttr.ConstructorArguments[1].Value is bool ctorReturn)
+        {
+            captureReturn = ctorReturn;
+        }
+    }
+
+    private static string GetDecoratorClassName(string interfaceName)
+    {
+        return interfaceName.StartsWith("I") && interfaceName.Length > 1
+            ? $"TraceLogging{interfaceName.Substring(1)}Decorator"
+            : $"TraceLogging{interfaceName}Decorator";
+    }
+
+    private static void AddMember(ISymbol member, List<MethodModel> methods, List<PropertyModel> properties, List<EventModel> events)
+    {
+        if (member is IMethodSymbol method && method.MethodKind == MethodKind.Ordinary)
+        {
+            methods.Add(CreateMethodModel(method));
+        }
+        else if (member is IPropertySymbol prop)
+        {
+            properties.Add(new PropertyModel(
+                prop.Name,
+                prop.Type.ToDisplayString(TypeDisplayFormat),
+                prop.GetMethod is not null,
+                prop.SetMethod is not null));
+        }
+        else if (member is IEventSymbol evt)
+        {
+            events.Add(new EventModel(
+                evt.Name,
+                evt.Type.ToDisplayString(TypeDisplayFormat)));
+        }
+    }
+
+    private static MethodModel CreateMethodModel(IMethodSymbol method)
+    {
+        List<ParameterModel> parameters = new List<ParameterModel>();
+        foreach (IParameterSymbol param in method.Parameters)
+        {
+            parameters.Add(CreateParameterModel(param));
+        }
+
+        string returnTypeStr = method.ReturnType.ToDisplayString(TypeDisplayFormat);
+        bool isAsync = returnTypeStr.StartsWith("global::System.Threading.Tasks.Task")
+                    || returnTypeStr.StartsWith("global::System.Threading.Tasks.ValueTask");
+        bool hasReturnValue = returnTypeStr != "void"
+                           && returnTypeStr != "global::System.Threading.Tasks.Task"
+                           && returnTypeStr != "global::System.Threading.Tasks.ValueTask";
+
+        return new MethodModel(
+            method.Name,
+            returnTypeStr,
+            isAsync,
+            hasReturnValue,
+            parameters.ToImmutableArray());
+    }
+
+    private static ParameterModel CreateParameterModel(IParameterSymbol param)
+    {
+        bool isRedacted = param.GetAttributes().Any(IsRedactAttribute);
+        string? defaultValue = param.HasExplicitDefaultValue
+            ? FormatDefaultValue(param.ExplicitDefaultValue)
+            : null;
+
+        return new ParameterModel(
+            param.Name,
+            param.Type.ToDisplayString(TypeDisplayFormat),
+            param.RefKind,
+            isRedacted,
+            defaultValue);
+    }
+
+    private static string? FormatDefaultValue(object? value)
+    {
+        return value switch
+        {
+            null => "default",
+            string s => $"\"{s}\"",
+            bool b => b ? "true" : "false",
+            _ => value.ToString()
+        };
     }
 
     private static string GenerateDecoratorClass(InterfaceToDecorate model)
@@ -279,111 +317,20 @@ public class TraceLogDecoratorGenerator : IIncrementalGenerator
 
     private static void GenerateMethodImplementation(StringBuilder sb, InterfaceToDecorate model, MethodModel method)
     {
-        string paramList = string.Join(", ", method.Parameters.Select(p =>
-        {
-            string prefix = p.RefKind switch
-            {
-                RefKind.Ref => "ref ",
-                RefKind.Out => "out ",
-                RefKind.In => "in ",
-                _ => string.Empty
-            };
-            string defaultSuffix = p.DefaultValue != null ? $" = {p.DefaultValue}" : string.Empty;
-            return $"{prefix}{p.Type} {p.Name}{defaultSuffix}";
-        }));
-
-        string innerArgList = string.Join(", ", method.Parameters.Select(p =>
-        {
-            string prefix = p.RefKind switch
-            {
-                RefKind.Ref => "ref ",
-                RefKind.Out => "out ",
-                RefKind.In => "in ",
-                _ => string.Empty
-            };
-            return $"{prefix}{p.Name}";
-        }));
+        string paramList = string.Join(", ", method.Parameters.Select(FormatParameterDeclaration));
+        string innerArgList = string.Join(", ", method.Parameters.Select(p => $"{GetRefKindPrefix(p.RefKind)}{p.Name}"));
 
         string asyncKeyword = method.IsAsync ? "async " : string.Empty;
         sb.AppendLine($"    public {asyncKeyword}{method.ReturnType} {method.Name}({paramList})");
         sb.AppendLine("    {");
 
-        // Format arguments string
-        if (model.CaptureParameters && method.Parameters.Length > 0)
-        {
-            List<string> argFormatParts = new();
-            List<string> argValueExpressions = new();
-            foreach (ParameterModel p in method.Parameters)
-            {
-                if (p.RefKind == RefKind.Out)
-                {
-                    argFormatParts.Add($"{p.Name}=<out>");
-                }
-                else if (p.IsRedacted)
-                {
-                    argFormatParts.Add($"{p.Name}=[REDACTED]");
-                }
-                else
-                {
-                    argFormatParts.Add($"{p.Name}={{{p.Name}}}");
-                    argValueExpressions.Add(p.Name);
-                }
-            }
-            string formattedArgs = string.Join(", ", argFormatParts);
-            string argsValuesList = argValueExpressions.Count > 0 ? ", " + string.Join(", ", argValueExpressions) : string.Empty;
-            sb.AppendLine($"        if (_logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Trace))");
-            sb.AppendLine("        {");
-            sb.AppendLine($"            _logger.LogTrace(\"[TRACE] Entering {model.InterfaceName}.{method.Name}({formattedArgs})\"{argsValuesList});");
-            sb.AppendLine("        }");
-        }
-        else
-        {
-            sb.AppendLine($"        if (_logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Trace))");
-            sb.AppendLine("        {");
-            sb.AppendLine($"            _logger.LogTrace(\"[TRACE] Entering {model.InterfaceName}.{method.Name}()\");");
-            sb.AppendLine("        }");
-        }
+        AppendEntryLog(sb, model, method);
 
         sb.AppendLine("        global::System.Diagnostics.Stopwatch stopwatch = global::System.Diagnostics.Stopwatch.StartNew();");
         sb.AppendLine("        try");
         sb.AppendLine("        {");
 
-        if (method.ReturnType == "void")
-        {
-            sb.AppendLine($"            _inner.{method.Name}({innerArgList});");
-            sb.AppendLine("            stopwatch.Stop();");
-            sb.AppendLine("            if (_logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Trace))");
-            sb.AppendLine("            {");
-            sb.AppendLine($"                _logger.LogTrace(\"[TRACE] Exiting {model.InterfaceName}.{method.Name} completed in {{ElapsedMs}}ms\", stopwatch.ElapsedMilliseconds);");
-            sb.AppendLine("            }");
-        }
-        else if (method.ReturnType == "global::System.Threading.Tasks.Task" || method.ReturnType == "global::System.Threading.Tasks.ValueTask")
-        {
-            sb.AppendLine($"            await _inner.{method.Name}({innerArgList});");
-            sb.AppendLine("            stopwatch.Stop();");
-            sb.AppendLine("            if (_logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Trace))");
-            sb.AppendLine("            {");
-            sb.AppendLine($"                _logger.LogTrace(\"[TRACE] Exiting {model.InterfaceName}.{method.Name} completed in {{ElapsedMs}}ms\", stopwatch.ElapsedMilliseconds);");
-            sb.AppendLine("            }");
-        }
-        else
-        {
-            string awaitPrefix = method.IsAsync ? "await " : string.Empty;
-            sb.AppendLine($"            var result = {awaitPrefix}_inner.{method.Name}({innerArgList});");
-            sb.AppendLine("            stopwatch.Stop();");
-            sb.AppendLine("            if (_logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Trace))");
-            sb.AppendLine("            {");
-            if (model.CaptureReturnValue)
-            {
-                sb.AppendLine($"                _logger.LogTrace(\"[TRACE] Exiting {model.InterfaceName}.{method.Name} completed in {{ElapsedMs}}ms => {{Result}}\", stopwatch.ElapsedMilliseconds, result);");
-            }
-            else
-            {
-                sb.AppendLine($"                _logger.LogTrace(\"[TRACE] Exiting {model.InterfaceName}.{method.Name} completed in {{ElapsedMs}}ms\", stopwatch.ElapsedMilliseconds);");
-            }
-            sb.AppendLine("            }");
-            sb.AppendLine("            return result;");
-        }
+        AppendInnerCall(sb, model, method, innerArgList);
 
         sb.AppendLine("        }");
         sb.AppendLine("        catch (global::System.Exception ex)");
@@ -397,6 +344,100 @@ public class TraceLogDecoratorGenerator : IIncrementalGenerator
         sb.AppendLine("        }");
         sb.AppendLine("    }");
         sb.AppendLine();
+    }
+
+    private static string GetRefKindPrefix(RefKind refKind)
+    {
+        return refKind switch
+        {
+            RefKind.Ref => "ref ",
+            RefKind.Out => "out ",
+            RefKind.In => "in ",
+            _ => string.Empty
+        };
+    }
+
+    private static string FormatParameterDeclaration(ParameterModel p)
+    {
+        string defaultSuffix = p.DefaultValue != null ? $" = {p.DefaultValue}" : string.Empty;
+        return $"{GetRefKindPrefix(p.RefKind)}{p.Type} {p.Name}{defaultSuffix}";
+    }
+
+    private static void AppendEntryLog(StringBuilder sb, InterfaceToDecorate model, MethodModel method)
+    {
+        // Left empty when parameters are not captured, which renders "Name()" with no structured values.
+        string formattedArgs = string.Empty;
+        string argsValuesList = string.Empty;
+        if (model.CaptureParameters && method.Parameters.Length > 0)
+        {
+            List<string> argFormatParts = new();
+            List<string> argValueExpressions = new();
+            foreach (ParameterModel p in method.Parameters)
+            {
+                argFormatParts.Add(FormatArgumentPlaceholder(p, argValueExpressions));
+            }
+            formattedArgs = string.Join(", ", argFormatParts);
+            argsValuesList = argValueExpressions.Count > 0 ? ", " + string.Join(", ", argValueExpressions) : string.Empty;
+        }
+
+        sb.AppendLine($"        if (_logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Trace))");
+        sb.AppendLine("        {");
+        sb.AppendLine($"            _logger.LogTrace(\"[TRACE] Entering {model.InterfaceName}.{method.Name}({formattedArgs})\"{argsValuesList});");
+        sb.AppendLine("        }");
+    }
+
+    private static string FormatArgumentPlaceholder(ParameterModel p, List<string> argValueExpressions)
+    {
+        if (p.RefKind == RefKind.Out)
+        {
+            return $"{p.Name}=<out>";
+        }
+
+        if (p.IsRedacted)
+        {
+            return $"{p.Name}=[REDACTED]";
+        }
+
+        argValueExpressions.Add(p.Name);
+        return $"{p.Name}={{{p.Name}}}";
+    }
+
+    private static void AppendInnerCall(StringBuilder sb, InterfaceToDecorate model, MethodModel method, string innerArgList)
+    {
+        if (method.ReturnType == "void")
+        {
+            sb.AppendLine($"            _inner.{method.Name}({innerArgList});");
+            AppendExitLog(sb, model, method, includeResult: false);
+            return;
+        }
+
+        if (method.ReturnType == "global::System.Threading.Tasks.Task" || method.ReturnType == "global::System.Threading.Tasks.ValueTask")
+        {
+            sb.AppendLine($"            await _inner.{method.Name}({innerArgList});");
+            AppendExitLog(sb, model, method, includeResult: false);
+            return;
+        }
+
+        string awaitPrefix = method.IsAsync ? "await " : string.Empty;
+        sb.AppendLine($"            var result = {awaitPrefix}_inner.{method.Name}({innerArgList});");
+        AppendExitLog(sb, model, method, includeResult: model.CaptureReturnValue);
+        sb.AppendLine("            return result;");
+    }
+
+    private static void AppendExitLog(StringBuilder sb, InterfaceToDecorate model, MethodModel method, bool includeResult)
+    {
+        sb.AppendLine("            stopwatch.Stop();");
+        sb.AppendLine("            if (_logger.IsEnabled(global::Microsoft.Extensions.Logging.LogLevel.Trace))");
+        sb.AppendLine("            {");
+        if (includeResult)
+        {
+            sb.AppendLine($"                _logger.LogTrace(\"[TRACE] Exiting {model.InterfaceName}.{method.Name} completed in {{ElapsedMs}}ms => {{Result}}\", stopwatch.ElapsedMilliseconds, result);");
+        }
+        else
+        {
+            sb.AppendLine($"                _logger.LogTrace(\"[TRACE] Exiting {model.InterfaceName}.{method.Name} completed in {{ElapsedMs}}ms\", stopwatch.ElapsedMilliseconds);");
+        }
+        sb.AppendLine("            }");
     }
 }
 

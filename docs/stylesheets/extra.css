@@ -68,17 +68,16 @@
   font-weight: 600;
   font-size: 0.95rem;
   border-radius: 8px;
-  text-decoration: none !important;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-.cantus-btn:hover {
-  transform: translateY(-2px);
+/* Beats the theme's .md-typeset a rules without !important. */
+.md-typeset a.cantus-btn,
+.md-typeset a.cantus-btn:hover {
+  text-decoration: none;
 }
 
 .cantus-btn-primary {
   background-color: #1DB954;
-  color: #000000 !important;
   box-shadow: 0 4px 14px rgba(29, 185, 84, 0.35);
 }
 
@@ -87,14 +86,23 @@
   box-shadow: 0 6px 20px rgba(29, 185, 84, 0.5);
 }
 
+.md-typeset a.cantus-btn-primary,
+.md-typeset a.cantus-btn-primary:hover {
+  color: #000000;
+}
+
 .cantus-btn-secondary {
   background-color: var(--md-default-bg-color--lighter);
-  color: var(--md-default-fg-color) !important;
   border: 1px solid var(--md-default-fg-color--lightest);
 }
 
 .cantus-btn-secondary:hover {
   background-color: var(--md-default-bg-color--light);
+}
+
+.md-typeset a.cantus-btn-secondary,
+.md-typeset a.cantus-btn-secondary:hover {
+  color: var(--md-default-fg-color);
 }
 
 /* Feature Grid */
@@ -110,12 +118,28 @@
   border-radius: 10px;
   background-color: var(--md-default-bg-color--light);
   border: 1px solid var(--md-default-fg-color--lightest);
-  transition: border-color 0.2s ease, transform 0.2s ease;
 }
 
 .cantus-card:hover {
   border-color: var(--cantus-primary);
-  transform: translateY(-3px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cantus-btn {
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .cantus-btn:hover {
+    transform: translateY(-2px);
+  }
+
+  .cantus-card {
+    transition: border-color 0.2s ease, transform 0.2s ease;
+  }
+
+  .cantus-card:hover {
+    transform: translateY(-3px);
+  }
 }
 
 .cantus-card-icon {
@@ -143,20 +167,6 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-}
-
-/* Badge Pills */
-.badge-pill {
-  display: inline-block;
-  padding: 0.2rem 0.6rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  border-radius: 20px;
-  background-color: rgba(29, 185, 84, 0.15);
-  color: #1DB954;
-  margin-right: 0.35rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 /* Responsive Mermaid adjustments */

@@ -177,7 +177,7 @@ public sealed partial class VisualizerView : Grid
             // This runs inside the playback clock's tick: a host that cannot paint must not
             // take the lyrics down with it, so it is given up for good instead.
             _logger.LogError(ex, "The visualizer could not paint and was turned off");
-            _hasFailed = true;
+            TurnOffForEveryLayout();
             ReleaseHost(isBroken: true);
             visualizer.SetHost(isRenderingSupported: false, IS_BROWSER);
             return;
@@ -190,6 +190,8 @@ public sealed partial class VisualizerView : Grid
     /// Passes the size on before the next frame is composed for it. Every layout holds an
     /// instance; only the one on screen speaks.
     /// </summary>
+    private static void TurnOffForEveryLayout() => _hasFailed = true;
+
     private void SyncViewport()
     {
         if (_subscribed is not VisualizerViewModel visualizer

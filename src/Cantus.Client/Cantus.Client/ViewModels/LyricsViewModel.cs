@@ -1213,60 +1213,12 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         IsInstrumental = lyrics.IsInstrumental;
         NotifyEmptyStateText();
 
-        if (hasSynced)
-        {
-            IsStaticLyricsMode = false;
-        }
-        else if (hasPlain)
-        {
-            IsStaticLyricsMode = true;
-        }
-        else
-        {
-            IsStaticLyricsMode = false;
-        }
+        IsStaticLyricsMode = !hasSynced && hasPlain;
 
         LyricLines.Clear();
         if (lyrics.Lines is not null)
         {
-            double active = _layoutManager.ActiveLyricsFontSize;
-            double inactive = _layoutManager.InactiveLyricsFontSize;
-            double past = _layoutManager.PastLyricsFontSize;
-
-            for (int i = 0; i < lyrics.Lines.Count; i++)
-            {
-                LyricLinePayload line = lyrics.Lines[i];
-                if (line is null) continue;
-
-                long? nextLineTimestampMs = null;
-                for (int j = i + 1; j < lyrics.Lines.Count; j++)
-                {
-                    if (lyrics.Lines[j] is not null)
-                    {
-                        nextLineTimestampMs = lyrics.Lines[j].TimestampMs;
-                        break;
-                    }
-                }
-
-                string displayText = string.IsNullOrWhiteSpace(line.Text) ? "♪" : line.Text;
-                long? lineDurationMs = nextLineTimestampMs.HasValue && nextLineTimestampMs.Value > line.TimestampMs
-                    ? ComputeLineFillDurationMs(displayText, nextLineTimestampMs.Value - line.TimestampMs)
-                    : null;
-
-                long? lineFillEndMs = lineDurationMs.HasValue ? line.TimestampMs + lineDurationMs.Value : null;
-
-                LyricLineViewModel lineVm = new()
-                {
-                    TimestampMs = line.TimestampMs,
-                    Text = displayText,
-                    DurationMs = lineDurationMs,
-                    Syllables = MapSyllables(line.Syllables, lineFillEndMs)
-                };
-
-                lineVm.RefreshFontSizes(active, inactive, past);
-                lineVm.SetKaraokeEnabled(_isKaraokeModeEnabled);
-                LyricLines.Add(lineVm);
-            }
+            AddLyricLines(lyrics.Lines);
         }
         ActiveLineIndex = -1;
         IsUserScrollingPaused = false;
@@ -1287,6 +1239,55 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         // index - so without this event the stage keeps the previous track's
         // scroll offset (often the bottom) until the first line activates.
         LyricsReloaded?.Invoke();
+    }
+
+    private void AddLyricLines(List<LyricLinePayload> lines)
+    {
+        double active = _layoutManager.ActiveLyricsFontSize;
+        double inactive = _layoutManager.InactiveLyricsFontSize;
+        double past = _layoutManager.PastLyricsFontSize;
+
+        for (int i = 0; i < lines.Count; i++)
+        {
+            LyricLinePayload line = lines[i];
+            if (line is null) continue;
+
+            LyricLineViewModel lineVm = CreateLyricLine(line, FindNextLineTimestampMs(lines, i));
+            lineVm.RefreshFontSizes(active, inactive, past);
+            lineVm.SetKaraokeEnabled(_isKaraokeModeEnabled);
+            LyricLines.Add(lineVm);
+        }
+    }
+
+    private static long? FindNextLineTimestampMs(List<LyricLinePayload> lines, int index)
+    {
+        for (int j = index + 1; j < lines.Count; j++)
+        {
+            if (lines[j] is not null)
+            {
+                return lines[j].TimestampMs;
+            }
+        }
+
+        return null;
+    }
+
+    private static LyricLineViewModel CreateLyricLine(LyricLinePayload line, long? nextLineTimestampMs)
+    {
+        string displayText = string.IsNullOrWhiteSpace(line.Text) ? "♪" : line.Text;
+        long? lineDurationMs = nextLineTimestampMs.HasValue && nextLineTimestampMs.Value > line.TimestampMs
+            ? ComputeLineFillDurationMs(displayText, nextLineTimestampMs.Value - line.TimestampMs)
+            : null;
+
+        long? lineFillEndMs = lineDurationMs.HasValue ? line.TimestampMs + lineDurationMs.Value : null;
+
+        return new LyricLineViewModel
+        {
+            TimestampMs = line.TimestampMs,
+            Text = displayText,
+            DurationMs = lineDurationMs,
+            Syllables = MapSyllables(line.Syllables, lineFillEndMs)
+        };
     }
 
     /// <summary>

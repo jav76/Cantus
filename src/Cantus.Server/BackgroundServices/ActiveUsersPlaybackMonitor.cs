@@ -146,10 +146,11 @@ public sealed class ActiveUsersPlaybackMonitor : BackgroundService
     private async Task<int> PollActiveSessionsAsync(CancellationToken cancellationToken)
     {
         using IServiceScope scope = _scopeFactory.CreateScope();
-        ISpotifyAuthService authService = scope.ServiceProvider.GetRequiredService<ISpotifyAuthService>();
-        ISpotifyPlayerClient spotifyClient = scope.ServiceProvider.GetRequiredService<ISpotifyPlayerClient>();
-        ILyricsProvider lyricsProvider = scope.ServiceProvider.GetRequiredService<ILyricsProvider>();
-        ILyricsCacheRepository lyricsCache = scope.ServiceProvider.GetRequiredService<ILyricsCacheRepository>();
+        PollServices services = new(
+            scope.ServiceProvider.GetRequiredService<ISpotifyAuthService>(),
+            scope.ServiceProvider.GetRequiredService<ISpotifyPlayerClient>(),
+            scope.ServiceProvider.GetRequiredService<ILyricsProvider>(),
+            scope.ServiceProvider.GetRequiredService<ILyricsCacheRepository>());
 
         IReadOnlySet<string> activeUserIds = _registry.GetActiveUserIdsWithConnectedClients();
 
@@ -162,45 +163,17 @@ public sealed class ActiveUsersPlaybackMonitor : BackgroundService
             return _cadence.NoActiveUsersDelayMs;
         }
 
-        // Purge state for disconnected users
-        foreach (string trackedId in _nextPollUtc.Keys)
-        {
-            if (!activeUserIds.Contains(trackedId))
-            {
-                _nextPollUtc.TryRemove(trackedId, out _);
-                _pausedSinceUtc.TryRemove(trackedId, out _);
-                _idleSinceUtc.TryRemove(trackedId, out _);
-                _lastTrackIdByUser.TryRemove(trackedId, out _);
-            }
-        }
+        PurgeDisconnectedUsers(activeUserIds);
 
         DateTimeOffset now = DateTimeOffset.UtcNow;
         TimeSpan rateLimitRemaining = _rateLimitGate.Remaining;
         if (rateLimitRemaining > TimeSpan.Zero)
         {
-            string rateLimitStatus = $"Rate Limited ({FormatTimeSpan(rateLimitRemaining)})";
-
-            foreach (string userId in activeUserIds)
-            {
-                UserSession? session = await authService.GetSessionForUserAsync(userId, cancellationToken);
-                if (session is null || session.Kind == SessionKind.Local)
-                {
-                    continue;
-                }
-
-                await _hubContext.Clients.Viewers(session.Id).ReceiveDiagnostics(new DiagnosticsDto
-                {
-                    ConnectedClients = _registry.ConnectedClientsCount,
-                    AuthorizedSessions = 1,
-                    PollerStatus = rateLimitStatus,
-                    ActivePollIntervalMs = _cadence.GetRateLimitedReportedIntervalMs(rateLimitRemaining),
-                    ActiveUserId = session.Id,
-                    ActiveUserName = session.DisplayName,
-                    ServerTimeUtc = DateTimeOffset.UtcNow
-                });
-            }
-
-            return _cadence.GetRateLimitedLoopDelayMs(rateLimitRemaining);
+            return await ReportRateLimitToActiveUsersAsync(
+                services.AuthService,
+                activeUserIds,
+                rateLimitRemaining,
+                cancellationToken);
         }
 
         foreach (string userId in activeUserIds)
@@ -211,278 +184,367 @@ public sealed class ActiveUsersPlaybackMonitor : BackgroundService
                 continue;
             }
 
-            try
+            if (await PollUserAsync(userId, services, now, cancellationToken) is { } rateLimitedDelayMs)
             {
-                // A Local Session's playback is pushed by its client, so polling Spotify would only
-                // reach the idle branch below and wipe the pushed snapshot. Its schedule entry is
-                // dropped too: an immediate-poll request leaves it at MinValue, which would hold
-                // the whole loop at its minimum delay.
-                UserSession? session = await authService.GetSessionForUserAsync(userId, cancellationToken);
-                if (session is null || session.Kind == SessionKind.Local)
-                {
-                    _nextPollUtc.TryRemove(userId, out _);
-                    continue;
-                }
-
-                if (session.AccessToken is not { } accessToken)
-                {
-                    _nextPollUtc[userId] = DateTimeOffset.UtcNow.AddMilliseconds(_cadence.PollErrorIntervalMs);
-                    continue;
-                }
-
-                bool isVisible = _registry.IsUserVisible(session.Id);
-                UserPlaybackSnapshot? previousSnapshot = _registry.GetUserState(session.Id);
-                PlaybackState? currentPlayback = null;
-
-                try
-                {
-                    currentPlayback = await spotifyClient.GetCurrentPlaybackAsync(
-                        accessToken,
-                        cancellationToken);
-                }
-                catch (APITooManyRequestsException tooManyEx)
-                {
-                    TimeSpan retryAfter = _rateLimitGate.Report(tooManyEx.RetryAfter);
-                    _logger.LogWarning(
-                        "Spotify API rate limit hit for Spotify user {SpotifyUserId} (Session: {SessionRef}). Pausing Spotify polling until {RateLimitUntil} UTC (Retry after {RetryAfter})",
-                        session.SpotifyUserId,
-                        SessionLogRef.For(session.Id),
-                        _rateLimitGate.LimitedUntilUtc,
-                        retryAfter);
-
-                    string rateLimitStatus = $"Rate Limited ({FormatTimeSpan(retryAfter)})";
-                    await _hubContext.Clients.Viewers(session.Id).ReceiveDiagnostics(new DiagnosticsDto
-                    {
-                        ConnectedClients = _registry.ConnectedClientsCount,
-                        AuthorizedSessions = 1,
-                        PollerStatus = rateLimitStatus,
-                        ActivePollIntervalMs = _cadence.GetRateLimitedReportedIntervalMs(retryAfter),
-                        ActiveUserId = session.Id,
-                        ActiveUserName = session.DisplayName,
-                        ServerTimeUtc = DateTimeOffset.UtcNow
-                    });
-
-                    return _cadence.GetRateLimitedLoopDelayMs(retryAfter);
-                }
-                catch (Exception ex) when (IsUnauthorized(ex))
-                {
-                    _logger.LogWarning(
-                        "Spotify token expired for Spotify user {SpotifyUserId} (Session: {SessionRef}). Refreshing...",
-                        session.SpotifyUserId,
-                        SessionLogRef.For(session.Id));
-                    try
-                    {
-                        UserSession refreshedSession = await authService.RefreshTokenAsync(
-                            session.Id,
-                            cancellationToken);
-                        string refreshedToken = refreshedSession.AccessToken
-                            ?? throw new InvalidOperationException("The refreshed Session has no access token.");
-                        currentPlayback = await spotifyClient.GetCurrentPlaybackAsync(
-                            refreshedToken,
-                            cancellationToken);
-                    }
-                    catch (APITooManyRequestsException refreshTooManyEx)
-                    {
-                        TimeSpan retryAfter = _rateLimitGate.Report(refreshTooManyEx.RetryAfter);
-                        _logger.LogWarning(
-                            "Spotify API rate limit hit during token refresh for Spotify user {SpotifyUserId} (Session: {SessionRef}). Pausing Spotify polling until {RateLimitUntil} UTC (Retry after {RetryAfter})",
-                            session.SpotifyUserId,
-                            SessionLogRef.For(session.Id),
-                            _rateLimitGate.LimitedUntilUtc,
-                            retryAfter);
-
-                        string rateLimitStatus = $"Rate Limited ({FormatTimeSpan(retryAfter)})";
-                        await _hubContext.Clients.Viewers(session.Id).ReceiveDiagnostics(new DiagnosticsDto
-                        {
-                            ConnectedClients = _registry.ConnectedClientsCount,
-                            AuthorizedSessions = 1,
-                            PollerStatus = rateLimitStatus,
-                            ActivePollIntervalMs = _cadence.GetRateLimitedReportedIntervalMs(retryAfter),
-                            ActiveUserId = session.Id,
-                            ActiveUserName = session.DisplayName,
-                            ServerTimeUtc = DateTimeOffset.UtcNow
-                        });
-
-                        return _cadence.GetRateLimitedLoopDelayMs(retryAfter);
-                    }
-                    catch (Exception refreshEx)
-                    {
-                        _logger.LogError(
-                            refreshEx,
-                            "Failed to refresh token for Spotify user {SpotifyUserId} (Session: {SessionRef})",
-                            session.SpotifyUserId,
-                            SessionLogRef.For(session.Id));
-                    }
-                }
-
-                int userIntervalMs;
-
-                if (currentPlayback is not null)
-                {
-                    _idleSinceUtc.TryRemove(session.Id, out _);
-
-                    if (currentPlayback.IsPlaying)
-                    {
-                        _pausedSinceUtc.TryRemove(session.Id, out _);
-
-                        // Check if track changed
-                        string? currentTrackId = currentPlayback.CurrentTrack?.Id;
-                        _lastTrackIdByUser.TryGetValue(session.Id, out string? prevTrackId);
-                        bool trackChanged = prevTrackId != currentTrackId;
-                        _lastTrackIdByUser[session.Id] = currentTrackId;
-
-                        SyncedLyrics? lyrics = previousSnapshot?.Lyrics;
-                        int trackOffset = previousSnapshot?.TrackOffsetMs ?? 0;
-
-                        if (trackChanged && currentPlayback.CurrentTrack is not null)
-                        {
-                            _logger.LogInformation(
-                                "Track changed for user {DisplayName}: {Artist} - {Title}",
-                                session.DisplayName,
-                                currentPlayback.CurrentTrack.Artist,
-                                currentPlayback.CurrentTrack.Title);
-
-                            lyrics = await lyricsProvider.GetLyricsAsync(
-                                currentPlayback.CurrentTrack,
-                                cancellationToken);
-                            trackOffset = await lyricsCache.GetTrackOffsetAsync(
-                                currentPlayback.CurrentTrack.Id,
-                                cancellationToken);
-                        }
-
-                        userIntervalMs = _cadence.GetUserPollIntervalMs(currentPlayback, isVisible, TimeSpan.Zero);
-
-                        // Update in-memory registry. On the same track the
-                        // snapshot's lyrics and offset are kept as they are at
-                        // write time, so an override applied during the
-                        // Spotify call above is not reverted.
-                        if (trackChanged)
-                        {
-                            _registry.UpdateUserState(
-                                session.Id,
-                                session.DisplayName,
-                                currentPlayback,
-                                lyrics,
-                                trackOffset);
-                        }
-                        else
-                        {
-                            _registry.UpdateUserPlayback(session.Id, session.DisplayName, currentPlayback);
-                        }
-
-                        // Broadcast exclusively to this user's SignalR group
-                        if (trackChanged)
-                        {
-                            if (lyrics is not null)
-                            {
-                                await _hubContext.Clients.Viewers(session.Id).ReceiveLyrics(lyrics.ToDto());
-                            }
-                            else if (currentPlayback.CurrentTrack is not null)
-                            {
-                                await _hubContext.Clients.Viewers(session.Id).ReceiveLyrics(new LyricsDto
-                                {
-                                    TrackId = currentPlayback.CurrentTrack.Id,
-                                    Title = currentPlayback.CurrentTrack.Title,
-                                    Artist = currentPlayback.CurrentTrack.Artist,
-                                    Album = currentPlayback.CurrentTrack.Album,
-                                    Lines = [],
-                                    IsSynced = false,
-                                    IsInstrumental = false,
-                                    PlainLyrics = null
-                                });
-                            }
-
-                            if (currentPlayback.CurrentTrack is not null)
-                            {
-                                await _hubContext.Clients.Viewers(session.Id).ReceiveTrackOffset(new TrackOffsetDto
-                                {
-                                    TrackId = currentPlayback.CurrentTrack.Id,
-                                    OffsetMs = trackOffset
-                                });
-                            }
-                        }
-
-                        // Broadcast playback state to user group
-                        await _hubContext.Clients.Viewers(session.Id).ReceivePlaybackState(
-                            currentPlayback.ToDto(session.Id, session.DisplayName));
-
-                        // Diagnostics for user group
-                        string status = isVisible ? "Active (Playing)" : "Active (Background)";
-                        await _hubContext.Clients.Viewers(session.Id).ReceiveDiagnostics(new DiagnosticsDto
-                        {
-                            ConnectedClients = _registry.ConnectedClientsCount,
-                            AuthorizedSessions = 1,
-                            PollerStatus = status,
-                            ActivePollIntervalMs = userIntervalMs,
-                            ActiveUserId = session.Id,
-                            ActiveUserName = session.DisplayName,
-                            ServerTimeUtc = DateTimeOffset.UtcNow
-                        });
-                    }
-                    else
-                    {
-                        // Paused state: calculate graduated backoff
-                        DateTimeOffset pausedSince = _pausedSinceUtc.GetOrAdd(session.Id, now);
-                        TimeSpan pausedDuration = now - pausedSince;
-
-                        userIntervalMs = _cadence.GetUserPollIntervalMs(currentPlayback, isVisible, pausedDuration);
-
-                        _registry.UpdateUserPlayback(session.Id, session.DisplayName, currentPlayback);
-
-                        await _hubContext.Clients.Viewers(session.Id).ReceivePlaybackState(
-                            currentPlayback.ToDto(session.Id, session.DisplayName));
-
-                        await _hubContext.Clients.Viewers(session.Id).ReceiveDiagnostics(new DiagnosticsDto
-                        {
-                            ConnectedClients = _registry.ConnectedClientsCount,
-                            AuthorizedSessions = 1,
-                            PollerStatus = "Paused",
-                            ActivePollIntervalMs = userIntervalMs,
-                            ActiveUserId = session.Id,
-                            ActiveUserName = session.DisplayName,
-                            ServerTimeUtc = DateTimeOffset.UtcNow
-                        });
-                    }
-                }
-                else
-                {
-                    // Idle state: calculate graduated backoff
-                    _pausedSinceUtc.TryRemove(session.Id, out _);
-                    _lastTrackIdByUser.TryRemove(session.Id, out _);
-
-                    DateTimeOffset idleSince = _idleSinceUtc.GetOrAdd(session.Id, now);
-                    TimeSpan idleDuration = now - idleSince;
-
-                    userIntervalMs = _cadence.GetUserPollIntervalMs(null, isVisible, idleDuration);
-
-                    _registry.UpdateUserState(
-                        session.Id,
-                        session.DisplayName,
-                        null,
-                        null,
-                        0);
-
-                    await _hubContext.Clients.Viewers(session.Id).ReceiveDiagnostics(new DiagnosticsDto
-                    {
-                        ConnectedClients = _registry.ConnectedClientsCount,
-                        AuthorizedSessions = 1,
-                        PollerStatus = "Idle",
-                        ActivePollIntervalMs = userIntervalMs,
-                        ActiveUserId = session.Id,
-                        ActiveUserName = session.DisplayName,
-                        ServerTimeUtc = DateTimeOffset.UtcNow
-                    });
-                }
-
-                _nextPollUtc[session.Id] = DateTimeOffset.UtcNow.AddMilliseconds(userIntervalMs);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Error polling Spotify playback for Session {SessionRef}", SessionLogRef.For(userId));
-                _nextPollUtc[userId] = DateTimeOffset.UtcNow.AddMilliseconds(_cadence.PollErrorIntervalMs);
+                return rateLimitedDelayMs;
             }
         }
 
+        return GetLoopDelayMs(activeUserIds);
+    }
+
+    private void PurgeDisconnectedUsers(IReadOnlySet<string> activeUserIds)
+    {
+        foreach (string trackedId in _nextPollUtc.Keys)
+        {
+            if (!activeUserIds.Contains(trackedId))
+            {
+                _nextPollUtc.TryRemove(trackedId, out _);
+                _pausedSinceUtc.TryRemove(trackedId, out _);
+                _idleSinceUtc.TryRemove(trackedId, out _);
+                _lastTrackIdByUser.TryRemove(trackedId, out _);
+            }
+        }
+    }
+
+    private async Task<int> ReportRateLimitToActiveUsersAsync(
+        ISpotifyAuthService authService,
+        IReadOnlySet<string> activeUserIds,
+        TimeSpan rateLimitRemaining,
+        CancellationToken cancellationToken)
+    {
+        foreach (string userId in activeUserIds)
+        {
+            UserSession? session = await authService.GetSessionForUserAsync(userId, cancellationToken);
+            if (session is null || session.Kind == SessionKind.Local)
+            {
+                continue;
+            }
+
+            await ReportRateLimitAsync(session, rateLimitRemaining);
+        }
+
+        return _cadence.GetRateLimitedLoopDelayMs(rateLimitRemaining);
+    }
+
+    /// <summary>
+    /// Polls one user and schedules their next poll. Returns the loop delay when Spotify
+    /// rate limited the call, which ends this polling pass, and null otherwise.
+    /// </summary>
+    private async Task<int?> PollUserAsync(
+        string userId,
+        PollServices services,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            // A Local Session's playback is pushed by its client, so polling Spotify would only
+            // reach the idle branch below and wipe the pushed snapshot. Its schedule entry is
+            // dropped too: an immediate-poll request leaves it at MinValue, which would hold
+            // the whole loop at its minimum delay.
+            UserSession? session = await services.AuthService.GetSessionForUserAsync(userId, cancellationToken);
+            if (session is null || session.Kind == SessionKind.Local)
+            {
+                _nextPollUtc.TryRemove(userId, out _);
+                return null;
+            }
+
+            if (session.AccessToken is not { } accessToken)
+            {
+                _nextPollUtc[userId] = DateTimeOffset.UtcNow.AddMilliseconds(_cadence.PollErrorIntervalMs);
+                return null;
+            }
+
+            bool isVisible = _registry.IsUserVisible(session.Id);
+            UserPlaybackSnapshot? previousSnapshot = _registry.GetUserState(session.Id);
+
+            PlaybackFetchResult fetch = await FetchPlaybackAsync(session, accessToken, services, cancellationToken);
+            if (fetch.RateLimitedDelayMs is not null)
+            {
+                return fetch.RateLimitedDelayMs;
+            }
+
+            PlaybackState? currentPlayback = fetch.Playback;
+            int userIntervalMs;
+
+            if (currentPlayback is null)
+            {
+                userIntervalMs = await PublishIdleAsync(session, isVisible, now);
+            }
+            else
+            {
+                _idleSinceUtc.TryRemove(session.Id, out _);
+
+                userIntervalMs = currentPlayback.IsPlaying
+                    ? await PublishPlayingAsync(
+                        session,
+                        currentPlayback,
+                        previousSnapshot,
+                        isVisible,
+                        services,
+                        cancellationToken)
+                    : await PublishPausedAsync(session, currentPlayback, isVisible, now);
+            }
+
+            _nextPollUtc[session.Id] = DateTimeOffset.UtcNow.AddMilliseconds(userIntervalMs);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Error polling Spotify playback for Session {SessionRef}", SessionLogRef.For(userId));
+            _nextPollUtc[userId] = DateTimeOffset.UtcNow.AddMilliseconds(_cadence.PollErrorIntervalMs);
+        }
+
+        return null;
+    }
+
+    private async Task<PlaybackFetchResult> FetchPlaybackAsync(
+        UserSession session,
+        string accessToken,
+        PollServices services,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            PlaybackState? playback = await services.SpotifyClient.GetCurrentPlaybackAsync(
+                accessToken,
+                cancellationToken);
+            return new PlaybackFetchResult(playback, null);
+        }
+        catch (APITooManyRequestsException tooManyEx)
+        {
+            TimeSpan retryAfter = _rateLimitGate.Report(tooManyEx.RetryAfter);
+            _logger.LogWarning(
+                "Spotify API rate limit hit for Spotify user {SpotifyUserId} (Session: {SessionRef}). Pausing Spotify polling until {RateLimitUntil} UTC (Retry after {RetryAfter})",
+                session.SpotifyUserId,
+                SessionLogRef.For(session.Id),
+                _rateLimitGate.LimitedUntilUtc,
+                retryAfter);
+
+            return new PlaybackFetchResult(null, await ReportRateLimitAsync(session, retryAfter));
+        }
+        catch (Exception ex) when (IsUnauthorized(ex))
+        {
+            _logger.LogWarning(
+                "Spotify token expired for Spotify user {SpotifyUserId} (Session: {SessionRef}). Refreshing...",
+                session.SpotifyUserId,
+                SessionLogRef.For(session.Id));
+            return await RefreshAndFetchPlaybackAsync(session, services, cancellationToken);
+        }
+    }
+
+    private async Task<PlaybackFetchResult> RefreshAndFetchPlaybackAsync(
+        UserSession session,
+        PollServices services,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            UserSession refreshedSession = await services.AuthService.RefreshTokenAsync(
+                session.Id,
+                cancellationToken);
+            string refreshedToken = refreshedSession.AccessToken
+                ?? throw new InvalidOperationException("The refreshed Session has no access token.");
+            PlaybackState? playback = await services.SpotifyClient.GetCurrentPlaybackAsync(
+                refreshedToken,
+                cancellationToken);
+            return new PlaybackFetchResult(playback, null);
+        }
+        catch (APITooManyRequestsException refreshTooManyEx)
+        {
+            TimeSpan retryAfter = _rateLimitGate.Report(refreshTooManyEx.RetryAfter);
+            _logger.LogWarning(
+                "Spotify API rate limit hit during token refresh for Spotify user {SpotifyUserId} (Session: {SessionRef}). Pausing Spotify polling until {RateLimitUntil} UTC (Retry after {RetryAfter})",
+                session.SpotifyUserId,
+                SessionLogRef.For(session.Id),
+                _rateLimitGate.LimitedUntilUtc,
+                retryAfter);
+
+            return new PlaybackFetchResult(null, await ReportRateLimitAsync(session, retryAfter));
+        }
+        catch (Exception refreshEx)
+        {
+            _logger.LogError(
+                refreshEx,
+                "Failed to refresh token for Spotify user {SpotifyUserId} (Session: {SessionRef})",
+                session.SpotifyUserId,
+                SessionLogRef.For(session.Id));
+            return new PlaybackFetchResult(null, null);
+        }
+    }
+
+    private async Task<int> ReportRateLimitAsync(UserSession session, TimeSpan retryAfter)
+    {
+        string rateLimitStatus = $"Rate Limited ({FormatTimeSpan(retryAfter)})";
+        await SendDiagnosticsAsync(session, rateLimitStatus, _cadence.GetRateLimitedReportedIntervalMs(retryAfter));
+        return _cadence.GetRateLimitedLoopDelayMs(retryAfter);
+    }
+
+    private async Task<int> PublishPlayingAsync(
+        UserSession session,
+        PlaybackState currentPlayback,
+        UserPlaybackSnapshot? previousSnapshot,
+        bool isVisible,
+        PollServices services,
+        CancellationToken cancellationToken)
+    {
+        _pausedSinceUtc.TryRemove(session.Id, out _);
+
+        // Check if track changed
+        string? currentTrackId = currentPlayback.CurrentTrack?.Id;
+        _lastTrackIdByUser.TryGetValue(session.Id, out string? prevTrackId);
+        bool trackChanged = prevTrackId != currentTrackId;
+        _lastTrackIdByUser[session.Id] = currentTrackId;
+
+        SyncedLyrics? lyrics = previousSnapshot?.Lyrics;
+        int trackOffset = previousSnapshot?.TrackOffsetMs ?? 0;
+
+        if (trackChanged && currentPlayback.CurrentTrack is not null)
+        {
+            _logger.LogInformation(
+                "Track changed for user {DisplayName}: {Artist} - {Title}",
+                session.DisplayName,
+                currentPlayback.CurrentTrack.Artist,
+                currentPlayback.CurrentTrack.Title);
+
+            lyrics = await services.LyricsProvider.GetLyricsAsync(
+                currentPlayback.CurrentTrack,
+                cancellationToken);
+            trackOffset = await services.LyricsCache.GetTrackOffsetAsync(
+                currentPlayback.CurrentTrack.Id,
+                cancellationToken);
+        }
+
+        int userIntervalMs = _cadence.GetUserPollIntervalMs(currentPlayback, isVisible, TimeSpan.Zero);
+
+        // Update in-memory registry. On the same track the
+        // snapshot's lyrics and offset are kept as they are at
+        // write time, so an override applied during the
+        // Spotify call above is not reverted.
+        if (trackChanged)
+        {
+            _registry.UpdateUserState(
+                session.Id,
+                session.DisplayName,
+                currentPlayback,
+                lyrics,
+                trackOffset);
+
+            // Broadcast exclusively to this user's SignalR group
+            await BroadcastTrackChangeAsync(session, currentPlayback, lyrics, trackOffset);
+        }
+        else
+        {
+            _registry.UpdateUserPlayback(session.Id, session.DisplayName, currentPlayback);
+        }
+
+        // Broadcast playback state to user group
+        await _hubContext.Clients.Viewers(session.Id).ReceivePlaybackState(
+            currentPlayback.ToDto(session.Id, session.DisplayName));
+
+        // Diagnostics for user group
+        string status = isVisible ? "Active (Playing)" : "Active (Background)";
+        await SendDiagnosticsAsync(session, status, userIntervalMs);
+
+        return userIntervalMs;
+    }
+
+    private async Task BroadcastTrackChangeAsync(
+        UserSession session,
+        PlaybackState currentPlayback,
+        SyncedLyrics? lyrics,
+        int trackOffset)
+    {
+        if (lyrics is not null)
+        {
+            await _hubContext.Clients.Viewers(session.Id).ReceiveLyrics(lyrics.ToDto());
+        }
+        else if (currentPlayback.CurrentTrack is not null)
+        {
+            await _hubContext.Clients.Viewers(session.Id).ReceiveLyrics(new LyricsDto
+            {
+                TrackId = currentPlayback.CurrentTrack.Id,
+                Title = currentPlayback.CurrentTrack.Title,
+                Artist = currentPlayback.CurrentTrack.Artist,
+                Album = currentPlayback.CurrentTrack.Album,
+                Lines = [],
+                IsSynced = false,
+                IsInstrumental = false,
+                PlainLyrics = null
+            });
+        }
+
+        if (currentPlayback.CurrentTrack is not null)
+        {
+            await _hubContext.Clients.Viewers(session.Id).ReceiveTrackOffset(new TrackOffsetDto
+            {
+                TrackId = currentPlayback.CurrentTrack.Id,
+                OffsetMs = trackOffset
+            });
+        }
+    }
+
+    private async Task<int> PublishPausedAsync(
+        UserSession session,
+        PlaybackState currentPlayback,
+        bool isVisible,
+        DateTimeOffset now)
+    {
+        // Paused state: calculate graduated backoff
+        DateTimeOffset pausedSince = _pausedSinceUtc.GetOrAdd(session.Id, now);
+        TimeSpan pausedDuration = now - pausedSince;
+
+        int userIntervalMs = _cadence.GetUserPollIntervalMs(currentPlayback, isVisible, pausedDuration);
+
+        _registry.UpdateUserPlayback(session.Id, session.DisplayName, currentPlayback);
+
+        await _hubContext.Clients.Viewers(session.Id).ReceivePlaybackState(
+            currentPlayback.ToDto(session.Id, session.DisplayName));
+
+        await SendDiagnosticsAsync(session, "Paused", userIntervalMs);
+
+        return userIntervalMs;
+    }
+
+    private async Task<int> PublishIdleAsync(UserSession session, bool isVisible, DateTimeOffset now)
+    {
+        // Idle state: calculate graduated backoff
+        _pausedSinceUtc.TryRemove(session.Id, out _);
+        _lastTrackIdByUser.TryRemove(session.Id, out _);
+
+        DateTimeOffset idleSince = _idleSinceUtc.GetOrAdd(session.Id, now);
+        TimeSpan idleDuration = now - idleSince;
+
+        int userIntervalMs = _cadence.GetUserPollIntervalMs(null, isVisible, idleDuration);
+
+        _registry.UpdateUserState(
+            session.Id,
+            session.DisplayName,
+            null,
+            null,
+            0);
+
+        await SendDiagnosticsAsync(session, "Idle", userIntervalMs);
+
+        return userIntervalMs;
+    }
+
+    private Task SendDiagnosticsAsync(UserSession session, string pollerStatus, int activePollIntervalMs)
+    {
+        return _hubContext.Clients.Viewers(session.Id).ReceiveDiagnostics(new DiagnosticsDto
+        {
+            ConnectedClients = _registry.ConnectedClientsCount,
+            AuthorizedSessions = 1,
+            PollerStatus = pollerStatus,
+            ActivePollIntervalMs = activePollIntervalMs,
+            ActiveUserId = session.Id,
+            ActiveUserName = session.DisplayName,
+            ServerTimeUtc = DateTimeOffset.UtcNow
+        });
+    }
+
+    private int GetLoopDelayMs(IReadOnlySet<string> activeUserIds)
+    {
         DateTimeOffset? earliestNext = null;
         foreach (string uid in activeUserIds)
         {
@@ -527,4 +589,15 @@ public sealed class ActiveUsersPlaybackMonitor : BackgroundService
         }
         base.Dispose();
     }
+
+    private sealed record PollServices(
+        ISpotifyAuthService AuthService,
+        ISpotifyPlayerClient SpotifyClient,
+        ILyricsProvider LyricsProvider,
+        ILyricsCacheRepository LyricsCache);
+
+    /// <summary>
+    /// The playback read for one user, or the loop delay to return when Spotify rate limited the read.
+    /// </summary>
+    private readonly record struct PlaybackFetchResult(PlaybackState? Playback, int? RateLimitedDelayMs);
 }
