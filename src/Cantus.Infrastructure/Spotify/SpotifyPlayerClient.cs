@@ -14,7 +14,7 @@ public sealed class SpotifyPlayerClient : ISpotifyPlayerClient
     public SpotifyPlayerClient(
         ILogger<SpotifyPlayerClient> logger,
         SpotifyRateLimitGate? rateLimitGate = null)
-        : this(logger, accessToken => new SpotifyClient(accessToken), rateLimitGate)
+        : this(logger, SpotifyApiClients.ForToken, rateLimitGate)
     {
     }
 

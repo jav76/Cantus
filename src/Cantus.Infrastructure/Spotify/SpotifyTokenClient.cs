@@ -4,7 +4,7 @@ namespace Cantus.Infrastructure.Spotify;
 
 public sealed class SpotifyTokenClient : ISpotifyTokenClient
 {
-    private readonly OAuthClient _oauth = new();
+    private readonly OAuthClient _oauth = SpotifyApiClients.CreateOAuthClient();
 
     public Task<PKCETokenResponse> RequestTokenAsync(PKCETokenRequest request, CancellationToken cancellationToken) =>
         _oauth.RequestToken(request, cancellationToken);
@@ -13,5 +13,5 @@ public sealed class SpotifyTokenClient : ISpotifyTokenClient
         _oauth.RequestToken(request, cancellationToken);
 
     public Task<PrivateUser> GetCurrentUserAsync(string accessToken, CancellationToken cancellationToken) =>
-        new SpotifyClient(accessToken).UserProfile.Current(cancellationToken);
+        SpotifyApiClients.ForToken(accessToken).UserProfile.Current(cancellationToken);
 }
