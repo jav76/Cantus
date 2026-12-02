@@ -42,6 +42,9 @@ public interface IClientPreferences
     /// <summary>Audio visualizer on tracks without lyrics. On by default.</summary>
     bool IsVisualizerEnabled { get; set; }
 
+    /// <summary>Audio visualizer in place of the lyrics on tracks with lyrics. Off by default.</summary>
+    bool IsVisualizerOnLyricTracks { get; set; }
+
     /// <summary>The visualizer style. Auto by default.</summary>
     VisualizerStyle VisualizerStyle { get; set; }
 

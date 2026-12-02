@@ -187,6 +187,9 @@ public sealed partial class LyricsStageView : UserControl
     {
         if (ViewModel is null || idx < 0 || idx >= ViewModel.LyricLines.Count) return;
 
+        // Hidden lines are never measured, so the retry below would spin until they show again.
+        if (ViewModel.SyncedLyricsVisibility != Visibility.Visible) return;
+
         // Runs before the autoscroll guards: the activation animation should play
         // even while the user has scrolling paused.
         AnimateLineActivation(idx);

@@ -32,7 +32,7 @@ Full documentation is hosted at [cantus.docs.jav26122.net](https://cantus.docs.j
 - **Playback Controls**: Play/pause, skip, seek, shuffle, repeat, and volume from any display (Spotify Premium required).
 - **Cross-Platform Client**: Uno Platform application supporting WebAssembly (modern web browsers and smart TVs) alongside native Linux, Windows, and macOS desktop targets.
 - **Dynamic Theming**: Extracts complementary palettes and ambient gradients from active album artwork in real time, alongside fixed themes.
-- **Audio Visualizer**: Tracks without lyrics show a visualizer on the lyrics stage that moves only with real audio levels, in three styles (Vortex, Prism, Skyline).
+- **Audio Visualizer**: Tracks without lyrics show a visualizer on the lyrics stage that moves only with real audio levels, in three styles (Vortex, Prism, Skyline). Any track with lyrics can swap them for it too.
 - **Self-Hosted and Private**: Zero third-party telemetry. User tokens are encrypted at rest using ASP.NET Core Data Protection.
 
 ---

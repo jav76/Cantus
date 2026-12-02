@@ -33,8 +33,8 @@ _Avoid_: room, kiosk session, shared session
 **Display token**: The credential a Display holds. It grants viewing of one owner's playback and nothing else.
 _Avoid_: room id, access token (that term means the Spotify token)
 
-**Visualizer**: The picture the lyrics stage draws from live audio while a track without lyrics plays. It moves only with real audio levels and shows nothing without them.
-_Avoid_: animation, screensaver, equalizer, ambient visualizer (for the whole app)
+**Visualizer**: The picture the lyrics stage draws from live audio. It shows on tracks without lyrics by default, and in place of the lyrics on any track when the listener switches the stage to it. It moves only with real audio levels and shows nothing without them.
+_Avoid_: animation, screensaver, equalizer, ambient visualizer (for the whole app), visualizer theme or visualizer mode (theme means a colour palette, mode a lyrics display)
 
 **Level source**: Where a device gets its audio levels for the seek bar VU meter and the Visualizer: System audio, Microphone, Tab or screen audio, Another device, or None.
 _Avoid_: input, audio device (that term means a Spotify Connect device), capture

@@ -107,8 +107,9 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     public event EventHandler? FrameReady;
 
     /// <summary>
-    /// Whether the listener wants the visualizer. The owner of the preference sets it;
-    /// turning it on again also gives a device that was <see cref="VisualizerState.TooSlow"/> a new try.
+    /// Whether the listener wants the visualizer on any kind of track; <see cref="SetStage"/> says whether it
+    /// belongs on the current one. Turning it on again also gives a device that was
+    /// <see cref="VisualizerState.TooSlow"/> a new try.
     /// </summary>
     public bool IsEnabled
     {
@@ -254,6 +255,13 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
 
     private bool IsActive => _isEnabled && _isEligible && _isRenderingSupported;
 
+    /// <summary>Gives a device that was <see cref="VisualizerState.TooSlow"/> a new try, as turning the visualizer on does.</summary>
+    public void Retry()
+    {
+        ConfigureGovernor();
+        RefreshState();
+    }
+
     /// <summary>Steps to the next style, wrapping after the last.</summary>
     public void CycleStyle()
     {
@@ -262,7 +270,7 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     }
 
     /// <summary>Told what the stage is showing.</summary>
-    /// <param name="isEligible">True when a track without lyrics is on the stage.</param>
+    /// <param name="isEligible">True when a track is on the stage and the listener wants the visualizer for it.</param>
     /// <param name="trackId">That track, which decides the first Auto scene.</param>
     public void SetStage(bool isEligible, string? trackId)
     {

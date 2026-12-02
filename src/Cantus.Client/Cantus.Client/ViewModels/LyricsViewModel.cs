@@ -60,6 +60,10 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     internal const string INSTRUMENTAL_TITLE = "Instrumental";
     internal const string INSTRUMENTAL_SUBTITLE = "This track has no lyrics.";
     internal const string VISUALIZER_CAPTION_SEPARATOR = " · ";
+    internal const string VISUALIZER_VIEW_SUBTITLE = "Lyrics are hidden while the visualizer is on.";
+    internal const string VISUALIZER_TOAST = "Visualizer";
+    internal const string LYRICS_TOAST = "Lyrics";
+    internal const string VISUALIZER_OFF_TOAST = "Visualizer off";
 
     private string _currentTitle = "No Track Playing";
     private string _currentArtist = SPOTIFY_NO_TRACK_HINT;
@@ -91,6 +95,10 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     private string _themeToastText = string.Empty;
     private bool _isThemeToastVisible;
     private bool _isKaraokeModeEnabled;
+    private bool _isVisualizerOnLyriclessTracks;
+    private bool _isVisualizerOnLyricTracks;
+    private bool _isLyricsShown;
+    private bool _isLyricsReplaced;
 
     public ObservableCollection<LyricLineViewModel> LyricLines { get; } = new();
     public PlaybackTransport Transport => _transport;
@@ -278,13 +286,8 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             {
                 _hasLyrics = value;
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(SyncedLyricsVisibility));
-                OnPropertyChanged(nameof(StaticLyricsVisibility));
-                OnPropertyChanged(nameof(ModeToggleVisibility));
-                OnPropertyChanged(nameof(AutoScrollToggleVisibility));
-                OnPropertyChanged(nameof(KaraokeToggleVisibility));
-                OnPropertyChanged(nameof(ResumeAutoScrollVisibility));
-                UpdateVisualizerStage();
+                NotifyLyricsVisibilities();
+                NotifyEmptyStateText();
             }
         }
     }
@@ -310,13 +313,17 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     // The empty lyrics stage previously always said "Connect Spotify and play
     // music" - misleading when a track is already playing and lyrics simply
     // don't exist for it.
+    // A track with lyrics only reaches the placeholder when the visualizer replaced them and has nothing to draw.
     public string EmptyStateTitle =>
         _transport.PlaybackState?.CurrentTrack is null ? "Waiting for Lyrics..."
+        : HasLyrics ? CurrentTitle
         : IsCurrentTrackInstrumental ? INSTRUMENTAL_TITLE
         : "No Lyrics Found";
 
     public string EmptyStateSubtitle => _transport.PlaybackState?.CurrentTrack is not null
-        ? IsCurrentTrackInstrumental ? INSTRUMENTAL_SUBTITLE : "Lyrics for this track aren't available yet."
+        ? HasLyrics ? VISUALIZER_VIEW_SUBTITLE
+        : IsCurrentTrackInstrumental ? INSTRUMENTAL_SUBTITLE
+        : "Lyrics for this track aren't available yet."
         : _session.IsLocalSession
             ? $"{LOCAL_NO_TRACK_HINT}."
             : _session.LocalChoiceVisibility == Visibility.Visible
@@ -340,10 +347,15 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         UpdateVisualizerStage();
     }
 
-    /// <summary>The visualizer belongs on the stage only while a track without lyrics is on it.</summary>
+    /// <summary>
+    /// Tells the visualizer what is on the stage. It stays enabled while either kind of track wants it,
+    /// so a browser share and the quality it settled on survive a track of the other kind.
+    /// </summary>
     private void UpdateVisualizerStage()
     {
-        _visualizer.SetStage(IsVisualizerStage, _transport.PlaybackState?.CurrentTrack?.Id);
+        _visualizer.IsEnabled = _isVisualizerOnLyriclessTracks || _isVisualizerOnLyricTracks;
+        _visualizer.SetStage(IsVisualizerView, _transport.PlaybackState?.CurrentTrack?.Id);
+        RefreshLyricsShown();
         NotifyVisualizerProperties();
     }
 
@@ -351,33 +363,93 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     /// A Session that ends without a logout keeps the transport's last poll, so the track it
     /// names is no longer on the stage until the next playback state arrives.
     /// </summary>
-    private bool IsVisualizerStage =>
-        !_isStageCleared && _transport.PlaybackState?.CurrentTrack is not null && !HasLyrics;
+    private bool IsTrackOnStage => !_isStageCleared && _transport.PlaybackState?.CurrentTrack is not null;
 
-    /// <summary>Whether the listener wants the visualizer on tracks without lyrics. Saved as soon as it changes.</summary>
+    /// <summary>Lyrics are only traded for the visualizer on a device that can draw it and has a source to hear.</summary>
+    private bool CanReplaceLyrics => _visualizer.IsRenderingSupported && _vuMeter.HasLiveSources;
+
+    /// <summary>Whether the visualizer, not the lyrics or the placeholder, is what the stage is set to show.</summary>
+    private bool IsVisualizerView => IsTrackOnStage
+        && (HasLyrics ? _isVisualizerOnLyricTracks && CanReplaceLyrics : _isVisualizerOnLyriclessTracks);
+
+    /// <summary>The lyrics are on the stage: the track has some and the visualizer has not replaced them.</summary>
+    private bool IsLyricsShown => HasLyrics && !IsVisualizerView;
+
+    /// <summary>
+    /// Coming back from the visualizer to the same lyrics re-centres the line being sung, which
+    /// moved on while they were hidden. New lyrics arriving are not a return.
+    /// </summary>
+    private void RefreshLyricsShown()
+    {
+        bool isReplaced = HasLyrics && IsVisualizerView;
+        bool isReturning = _isLyricsReplaced && !isReplaced && HasLyrics;
+        _isLyricsReplaced = isReplaced;
+
+        bool isLyricsShown = IsLyricsShown;
+        if (_isLyricsShown != isLyricsShown)
+        {
+            _isLyricsShown = isLyricsShown;
+            NotifyLyricsVisibilities();
+        }
+
+        if (isReturning && IsAutoScrollEnabled)
+        {
+            ResumeAutoScroll();
+        }
+    }
+
+    private void NotifyLyricsVisibilities()
+    {
+        OnPropertyChanged(nameof(SyncedLyricsVisibility));
+        OnPropertyChanged(nameof(StaticLyricsVisibility));
+        OnPropertyChanged(nameof(ModeToggleVisibility));
+        OnPropertyChanged(nameof(AutoScrollToggleVisibility));
+        OnPropertyChanged(nameof(KaraokeToggleVisibility));
+        OnPropertyChanged(nameof(ResumeAutoScrollVisibility));
+        OnPropertyChanged(nameof(InstrumentalBreakVisibility));
+    }
+
+    /// <summary>
+    /// Whether the listener wants the visualizer for the kind of track on the stage: in place of its
+    /// lyrics, or in place of the placeholder when it has none. Each kind is saved as soon as it changes.
+    /// </summary>
     public bool IsVisualizerEnabled
     {
-        get => _visualizer.IsEnabled;
+        get => HasLyrics ? _isVisualizerOnLyricTracks : _isVisualizerOnLyriclessTracks;
         set
         {
-            if (_visualizer.IsEnabled != value)
+            if (IsVisualizerEnabled == value)
             {
-                _preferences.IsVisualizerEnabled = value;
-                _visualizer.IsEnabled = value;
+                return;
             }
+
+            if (HasLyrics)
+            {
+                _isVisualizerOnLyricTracks = value;
+                _preferences.IsVisualizerOnLyricTracks = value;
+            }
+            else
+            {
+                _isVisualizerOnLyriclessTracks = value;
+                _preferences.IsVisualizerEnabled = value;
+            }
+
+            OnPropertyChanged();
+            UpdateVisualizerStage();
         }
     }
 
     /// <summary>
-    /// The toggle is offered exactly where the visualizer can show: a track without lyrics, on a head that can paint it.
+    /// Offered wherever a track is on a head that can paint the visualizer; on a track with lyrics,
+    /// only when this device also has a source to hear.
     /// </summary>
     public Visibility VisualizerToggleVisibility =>
-        IsVisualizerStage && _visualizer.IsRenderingSupported ? Visibility.Visible : Visibility.Collapsed;
-
-    public Visibility VisualizerStyleToggleVisibility =>
-        IsVisualizerStage && _visualizer.IsRenderingSupported && IsVisualizerEnabled
+        IsTrackOnStage && _visualizer.IsRenderingSupported && (!HasLyrics || CanReplaceLyrics)
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+    public Visibility VisualizerStyleToggleVisibility =>
+        IsVisualizerView && _visualizer.IsRenderingSupported ? Visibility.Visible : Visibility.Collapsed;
 
     public string VisualizerStyleText => _visualizer.Style.GetDisplayName();
 
@@ -386,12 +458,22 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
 
     public Visibility VisualizerCaptionVisibility => VisualizerSurfaceVisibility;
 
-    /// <summary>What the placeholder would have said, and where the levels come from.</summary>
-    public string VisualizerCaptionText => $"{EmptyStateTitle}{VISUALIZER_CAPTION_SEPARATOR}{_visualizer.SourceName}";
+    /// <summary>
+    /// The line being sung, or what the placeholder would have said, and where the levels come from.
+    /// </summary>
+    public string VisualizerCaptionText =>
+        $"{(HasLyrics ? ActiveLyricText ?? CurrentTitle : EmptyStateTitle)}{VISUALIZER_CAPTION_SEPARATOR}{_visualizer.SourceName}";
+
+    /// <summary>The active synced line, or null during a break, before the first line, or with plain lyrics only.</summary>
+    private string? ActiveLyricText =>
+        HasSyncedLyrics && !IsInstrumentalBreak && ActiveLineIndex >= 0 && ActiveLineIndex < LyricLines.Count
+            && LyricLines[ActiveLineIndex].Text is string text && text != "♪"
+                ? text
+                : null;
 
     /// <summary>The placeholder gives way to the canvas only while real audio is drawing on it.</summary>
     public Visibility EmptyStateVisibility =>
-        !HasLyrics && !_visualizer.IsCanvasActive ? Visibility.Visible : Visibility.Collapsed;
+        !IsLyricsShown && !_visualizer.IsCanvasActive ? Visibility.Visible : Visibility.Collapsed;
 
     public string VisualizerHintText => _visualizer.HintText;
 
@@ -408,19 +490,38 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     public void ToggleVisualizer()
     {
         IsVisualizerEnabled = !IsVisualizerEnabled;
-        if (IsVisualizerEnabled && _vuMeter.Feed.StartResult == AudioLevelSourceStartResult.NeedsUserAction)
+        if (!IsVisualizerEnabled)
+        {
+            return;
+        }
+
+        _visualizer.Retry();
+        if (_vuMeter.Feed.StartResult == AudioLevelSourceStartResult.NeedsUserAction)
         {
             _vuMeter.SelectSource(_vuMeter.SelectedSource);
         }
+    }
+
+    /// <summary>The keyboard shortcut: the button's toggle, where the button is offered, with a toast naming the result.</summary>
+    public void ToggleVisualizerFromKeyboard()
+    {
+        if (VisualizerToggleVisibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        ToggleVisualizer();
+        ShowToast(IsVisualizerEnabled ? VISUALIZER_TOAST : HasLyrics ? LYRICS_TOAST : VISUALIZER_OFF_TOAST);
     }
 
     public void CycleVisualizerStyle() => _visualizer.CycleStyle();
 
     private void OnVisualizerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(VisualizerViewModel.IsEnabled))
+        if (e.PropertyName == nameof(VisualizerViewModel.IsRenderingSupported))
         {
-            OnPropertyChanged(nameof(IsVisualizerEnabled));
+            UpdateVisualizerStage();
+            return;
         }
 
         NotifyVisualizerProperties();
@@ -428,6 +529,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
 
     private void NotifyVisualizerProperties()
     {
+        OnPropertyChanged(nameof(IsVisualizerEnabled));
         OnPropertyChanged(nameof(VisualizerToggleVisibility));
         OnPropertyChanged(nameof(VisualizerStyleToggleVisibility));
         OnPropertyChanged(nameof(VisualizerStyleText));
@@ -456,6 +558,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
                 _isInstrumentalBreak = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(InstrumentalBreakVisibility));
+                OnPropertyChanged(nameof(VisualizerCaptionText));
             }
         }
     }
@@ -467,7 +570,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     }
 
     public Visibility InstrumentalBreakVisibility =>
-        IsInstrumentalBreak && HasSyncedLyrics && !IsStaticLyricsMode ? Visibility.Visible : Visibility.Collapsed;
+        IsInstrumentalBreak && IsLyricsShown && HasSyncedLyrics && !IsStaticLyricsMode ? Visibility.Visible : Visibility.Collapsed;
 
     public bool IsStaticLyricsMode
     {
@@ -497,12 +600,12 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             : "No lyrics available.");
 
     public Visibility SyncedLyricsVisibility =>
-        (!IsStaticLyricsMode && HasLyrics) ? Visibility.Visible : Visibility.Collapsed;
+        (!IsStaticLyricsMode && IsLyricsShown) ? Visibility.Visible : Visibility.Collapsed;
 
     public Visibility StaticLyricsVisibility =>
-        (IsStaticLyricsMode && HasLyrics) ? Visibility.Visible : Visibility.Collapsed;
+        (IsStaticLyricsMode && IsLyricsShown) ? Visibility.Visible : Visibility.Collapsed;
 
-    public Visibility ModeToggleVisibility => (HasSyncedLyrics && HasLyrics) ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ModeToggleVisibility => (HasSyncedLyrics && IsLyricsShown) ? Visibility.Visible : Visibility.Collapsed;
     public string ModeToggleText => IsStaticLyricsMode ? "Live Synced" : "Static View";
     public CantusIconKind ModeToggleIcon => IsStaticLyricsMode ? CantusIconKind.SyncedLyrics : CantusIconKind.StaticLyrics;
 
@@ -547,7 +650,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
 
     public string AutoScrollToggleText => IsAutoScrollEnabled ? "Autoscroll" : "Free Scroll";
     public CantusIconKind AutoScrollToggleIcon => IsAutoScrollEnabled ? CantusIconKind.Check : CantusIconKind.Close;
-    public Visibility AutoScrollToggleVisibility => (HasSyncedLyrics && HasLyrics && !IsStaticLyricsMode) ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility AutoScrollToggleVisibility => (HasSyncedLyrics && IsLyricsShown && !IsStaticLyricsMode) ? Visibility.Visible : Visibility.Collapsed;
 
     public bool IsKaraokeModeEnabled
     {
@@ -569,14 +672,14 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         }
     }
 
-    public Visibility KaraokeToggleVisibility => (HasSyncedLyrics && HasLyrics && !IsStaticLyricsMode) ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility KaraokeToggleVisibility => (HasSyncedLyrics && IsLyricsShown && !IsStaticLyricsMode) ? Visibility.Visible : Visibility.Collapsed;
 
     public void ToggleKaraokeMode()
     {
         IsKaraokeModeEnabled = !IsKaraokeModeEnabled;
     }
 
-    public Visibility ResumeAutoScrollVisibility => (IsAutoScrollEnabled && IsUserScrollingPaused && HasSyncedLyrics && !IsStaticLyricsMode) ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ResumeAutoScrollVisibility => (IsAutoScrollEnabled && IsUserScrollingPaused && HasSyncedLyrics && IsLyricsShown && !IsStaticLyricsMode) ? Visibility.Visible : Visibility.Collapsed;
 
     public event Action<bool>? AutoScrollEnabledChanged;
     public event Action? AutoScrollResumed;
@@ -616,6 +719,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             {
                 _activeLineIndex = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(VisualizerCaptionText));
                 UpdateLyricLineStates(value);
             }
         }
@@ -659,7 +763,9 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             _vuMeter.Feed,
             _preferences,
             ClientLoggingManager.CreateLogger<VisualizerViewModel>());
-        _visualizer.IsEnabled = _preferences.IsVisualizerEnabled;
+        _isVisualizerOnLyriclessTracks = _preferences.IsVisualizerEnabled;
+        _isVisualizerOnLyricTracks = _preferences.IsVisualizerOnLyricTracks;
+        _visualizer.IsEnabled = _isVisualizerOnLyriclessTracks || _isVisualizerOnLyricTracks;
         _visualizer.SetPalette(_themeManager.ActivePalette);
         _visualizer.PropertyChanged += OnVisualizerPropertyChanged;
         _ambientBackdrop = new AmbientBackdrop<Microsoft.UI.Xaml.Media.ImageSource>(
@@ -899,13 +1005,13 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     {
         if (e.PropertyName == nameof(ThemeManager.CurrentMode))
         {
-            ShowThemeToast(_themeManager.CurrentMode);
+            ShowToast(_themeManager.CurrentMode.GetDisplayName());
         }
     }
 
-    private void ShowThemeToast(ThemeMode mode)
+    private void ShowToast(string text)
     {
-        _themeToastText = mode.GetDisplayName();
+        _themeToastText = text;
         _isThemeToastVisible = true;
         OnPropertyChanged(nameof(ThemeToastText));
         NotifyThemeToastVisibilities();

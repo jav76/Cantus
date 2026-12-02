@@ -91,12 +91,21 @@ The meter only ever shows real audio: with no live source, or while the source h
 
 ### Visualizer
 
-When a track has no lyrics (**Instrumental** or **No Lyrics Found**), the lyrics stage can show a picture drawn from the music instead of the empty placeholder. It uses the theme's colours and follows theme changes.
+The lyrics stage can show a picture drawn from the music: by default on a track with no lyrics (**Instrumental** or **No Lyrics Found**) in place of the empty placeholder, and on any track with lyrics when you switch to it. It uses the theme's colours and follows theme changes.
 
 - **It only moves with real audio.** Every shape comes from sound the level source hears at that moment. There is no idle animation and no simulated beat. When you pause, or the source hears nothing, the picture fades out and the placeholder returns within a few seconds.
-- **Visualizer** (stage top bar, beside where Karaoke and Autoscroll sit on tracks with lyrics) turns it on or off. It is on by default.
-- The **style** button next to it steps through the styles. Its label is the current style.
-- A small caption at the bottom of the stage names the state and the level source, for example `No Lyrics Found · System audio`.
+- **Visualizer** (stage top bar) swaps what the stage shows. Tracks with lyrics and tracks without them each keep their own choice, so switching the visualizer on for a song leaves instrumentals as they were, and the other way round.
+
+    | Track | Visualizer off | Visualizer on | Default |
+    | :--- | :--- | :--- | :--- |
+    | **With lyrics** | The lyrics, with Karaoke, Autoscroll and Static View | The visualizer. The lyric buttons are hidden. | Off |
+    | **Without lyrics** | The placeholder | The visualizer | On |
+
+- <kbd>V</kbd> does the same as the button and shows a toast: `Visualizer`, `Lyrics` or `Visualizer off`.
+- On a track with lyrics the button only shows when this device can draw the visualizer and has an audio source to pick. Otherwise the lyrics stay.
+- The **style** button next to it steps through the styles while the visualizer is on. Its label is the current style.
+- A small caption at the bottom of the stage names the level source. On a track with lyrics it starts with the line being sung (the track title between lines, during instrumental breaks, or for unsynced lyrics), for example `Hold the line · System audio`. On a track without lyrics it starts with the placeholder title, for example `No Lyrics Found · System audio`.
+- When the visualizer has nothing to draw on a track with lyrics, the stage shows the track title, *Lyrics are hidden while the visualizer is on.*, and the line from the table below. Switch back to see the lyrics; they re-centre on the line being sung.
 
 | Style | What it draws |
 | :--- | :--- |
@@ -130,7 +139,7 @@ When a track has no lyrics (**Instrumental** or **No Lyrics Found**), the lyrics
 
 ### Where settings are saved
 
-The theme, effects, the visualizer toggle and style, Karaoke, auto-scroll and device latency are kept on the device, never on the server:
+The theme, effects, the two visualizer choices and the style, Karaoke, auto-scroll and device latency are kept on the device, never on the server:
 
 - **Web app:** in the browser's local storage for the Cantus address you opened. A different browser, a private window, or a different server address or port starts with the defaults. Clearing the site's data resets them.
 - **Desktop app:** in the app data folder of your OS user (`~/.local/share/Cantus.Client/Settings` on Linux).
