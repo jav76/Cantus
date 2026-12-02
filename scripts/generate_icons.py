@@ -131,28 +131,30 @@ def tokenize_path(data: str) -> list[str]:
         char = data[position]
         if char in SEPARATORS:
             position += 1
-            continue
-        if char.upper() in COMMAND_ARITY:
+        elif char.upper() in COMMAND_ARITY:
             command = char
             argument_index = 0
             tokens.append(char)
             position += 1
-            continue
-        if not command or command.upper() == "Z":
-            raise ValueError(f"Number without a command at {position}: {data[position:position + 20]}")
-        if command.upper() == "A" and argument_index % 7 in (3, 4):
-            if char not in "01":
-                raise ValueError(f"Arc flag must be 0 or 1 at {position}: {data[position:position + 20]}")
-            tokens.append(char)
-            position += 1
         else:
-            match = NUMBER.match(data, position)
-            if not match:
-                raise ValueError(f"Unexpected character at {position}: {data[position:position + 20]}")
-            tokens.append(format_number(float(match.group())))
-            position = match.end()
-        argument_index += 1
+            token, position = read_argument(data, position, command, argument_index)
+            tokens.append(token)
+            argument_index += 1
     return tokens
+
+
+def read_argument(data: str, position: int, command: str, argument_index: int) -> tuple[str, int]:
+    """Reads the argument at position and returns it with the position after it."""
+    if not command or command.upper() == "Z":
+        raise ValueError(f"Number without a command at {position}: {data[position:position + 20]}")
+    if command.upper() == "A" and argument_index % 7 in (3, 4):
+        if data[position] not in "01":
+            raise ValueError(f"Arc flag must be 0 or 1 at {position}: {data[position:position + 20]}")
+        return data[position], position + 1
+    match = NUMBER.match(data, position)
+    if not match:
+        raise ValueError(f"Unexpected character at {position}: {data[position:position + 20]}")
+    return format_number(float(match.group())), match.end()
 
 
 def format_number(value: float) -> str:

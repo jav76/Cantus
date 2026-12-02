@@ -39,6 +39,9 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     public const long VIEWPORT_SETTLE_MS = 150;
 
     private const long MAX_DELTA_MS = 100;
+
+    // Below half a pixel a size change cannot alter the picture.
+    private const double VIEWPORT_TOLERANCE = 0.5;
     private const long NEVER = long.MinValue;
     private const float MILLISECONDS_PER_SECOND = 1000f;
 
@@ -327,7 +330,8 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     /// <param name="isSettled">True when the caller has no picture of the old size to keep, so the size counts at once.</param>
     public void SetViewport(double width, double height, bool isSettled = false)
     {
-        if (width != _pendingViewportWidth || height != _pendingViewportHeight)
+        if (Math.Abs(width - _pendingViewportWidth) >= VIEWPORT_TOLERANCE
+            || Math.Abs(height - _pendingViewportHeight) >= VIEWPORT_TOLERANCE)
         {
             _pendingViewportWidth = width;
             _pendingViewportHeight = height;

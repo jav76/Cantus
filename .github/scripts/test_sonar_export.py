@@ -141,8 +141,9 @@ class SonarExportTests(unittest.TestCase):
             def get_json(self, path: str, params=None):
                 return {"task": {"id": "T2", "status": "FAILED", "errorMessage": "boom"}}
 
+        failed_client = FailedClient()
         with self.assertRaises(RuntimeError) as ctx:
-            se.poll_ce_task(FailedClient(), "T2", timeout=5.0)  # type: ignore[arg-type]
+            se.poll_ce_task(failed_client, "T2", timeout=5.0)  # type: ignore[arg-type]
         self.assertIn("FAILED", str(ctx.exception))
 
         class PendingClient:
@@ -150,9 +151,10 @@ class SonarExportTests(unittest.TestCase):
                 return {"task": {"id": "T3", "status": "PENDING"}}
 
         t = [0.0]
+        pending_client = PendingClient()
         with self.assertRaises(TimeoutError):
             se.poll_ce_task(
-                PendingClient(),  # type: ignore[arg-type]
+                pending_client,  # type: ignore[arg-type]
                 "T3",
                 timeout=3.0,
                 poll_interval=2.0,
