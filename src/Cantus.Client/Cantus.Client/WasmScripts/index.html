@@ -98,7 +98,6 @@
             width: 200%;
             height: 200%;
             background: radial-gradient(circle at center, rgba(139, 92, 246, 0.12), transparent 70%);
-            animation: pulse-glow 4s ease-in-out infinite alternate;
             pointer-events: none;
         }
 
@@ -123,7 +122,16 @@
             background: linear-gradient(180deg, #c084fc 0%, #8b5cf6 50%, #6366f1 100%);
             border-radius: 9999px;
             transform-origin: bottom;
-            animation: wave 1.2s ease-in-out infinite alternate backwards;
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            .loader-card::before {
+                animation: pulse-glow 4s ease-in-out infinite alternate;
+            }
+
+            .audio-bar {
+                animation: wave 1.2s ease-in-out infinite alternate backwards;
+            }
         }
 
         .audio-bar:nth-child(1) { animation-delay: 0.1s; }
@@ -202,7 +210,7 @@
         }
 
         .uno-loader {
-            display: none !important;
+            display: none;
         }
 
         /* Uno's DOM renderer does not pass a TextBox's Foreground to the native field, which then keeps the
@@ -514,8 +522,8 @@
                             unoBody.style.opacity = "1";
                         }
                         setTimeout(function() {
-                            if (customLoader && customLoader.parentNode) {
-                                customLoader.parentNode.removeChild(customLoader);
+                            if (customLoader) {
+                                customLoader.remove();
                             }
                         }, 600);
                     }, 300);
