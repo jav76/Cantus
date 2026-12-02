@@ -104,63 +104,11 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
         {
             if (caller is not null && !string.IsNullOrEmpty(userId))
             {
-                UserSession userSession = caller.Owner;
-                bool forDisplay = !caller.IsSession;
-                UserPlaybackSnapshot? snapshot = _registry.GetUserState(userId);
-                bool isPlaying = snapshot?.PlaybackState?.IsPlaying ?? false;
-                List<AuthorizedSessionDto> sessionDtos = new() { userSession.ToDto(isPlaying) };
-
-                await SendSnapshotToCallerAsync(snapshot, forDisplay);
-
-                // The session list carries the owner's Session id, which a Display must never see.
-                if (!forDisplay)
-                {
-                    await Clients.Caller.ReceiveSessions(sessionDtos);
-                    if (_vuLevels.HasListeners(userId))
-                    {
-                        await Clients.Caller.ReceiveVuLevelsDemand(true);
-                    }
-                }
-                else
-                {
-                    // Connecting updates the Display's last-seen time in the owner's list.
-                    await Clients.Group(PlaybackGroups.Owner(userId)).ReceiveDisplaysChanged();
-                }
-
-                DiagnosticsDto diagnostics = new()
-                {
-                    ConnectedClients = _registry.ConnectedClientsCount,
-                    AuthorizedSessions = sessionDtos.Count,
-                    PollerStatus = DescribeStatus(userSession, snapshot),
-                    ActiveUserId = userSession.Id,
-                    ActiveUserName = userSession.DisplayName,
-                    ServerTimeUtc = DateTimeOffset.UtcNow
-                };
-
-                await Clients.Caller.ReceiveDiagnostics(forDisplay ? diagnostics.ForDisplay() : diagnostics);
+                await SendInitialStateToCallerAsync(caller, userId);
             }
             else
             {
-                // A failed check leaves the credential unknown, so only the empty list goes out
-                // and the client keeps its credential to retry.
-                if (!credentialCheckFailed && _credentialResolver.PresentsCredential(httpContext))
-                {
-                    _logger.LogInformation(
-                        "Rejected unknown credential on connection {ConnectionId}",
-                        Context.ConnectionId);
-                    await Clients.Caller.ReceiveCredentialRejected();
-                }
-
-                await Clients.Caller.ReceiveSessions(new List<AuthorizedSessionDto>());
-                await Clients.Caller.ReceiveDiagnostics(new DiagnosticsDto
-                {
-                    ConnectedClients = _registry.ConnectedClientsCount,
-                    AuthorizedSessions = 0,
-                    PollerStatus = "Idle",
-                    ActiveUserId = null,
-                    ActiveUserName = null,
-                    ServerTimeUtc = DateTimeOffset.UtcNow
-                });
+                await SendAnonymousInitialStateToCallerAsync(httpContext, credentialCheckFailed);
             }
         }
         catch (Exception ex)
@@ -571,6 +519,68 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
             action,
             Context.ConnectionId);
         return true;
+    }
+
+    private async Task SendInitialStateToCallerAsync(CallerCredential caller, string userId)
+    {
+        UserSession userSession = caller.Owner;
+        bool forDisplay = !caller.IsSession;
+        UserPlaybackSnapshot? snapshot = _registry.GetUserState(userId);
+        bool isPlaying = snapshot?.PlaybackState?.IsPlaying ?? false;
+        List<AuthorizedSessionDto> sessionDtos = new() { userSession.ToDto(isPlaying) };
+
+        await SendSnapshotToCallerAsync(snapshot, forDisplay);
+
+        // The session list carries the owner's Session id, which a Display must never see.
+        if (!forDisplay)
+        {
+            await Clients.Caller.ReceiveSessions(sessionDtos);
+            if (_vuLevels.HasListeners(userId))
+            {
+                await Clients.Caller.ReceiveVuLevelsDemand(true);
+            }
+        }
+        else
+        {
+            // Connecting updates the Display's last-seen time in the owner's list.
+            await Clients.Group(PlaybackGroups.Owner(userId)).ReceiveDisplaysChanged();
+        }
+
+        DiagnosticsDto diagnostics = new()
+        {
+            ConnectedClients = _registry.ConnectedClientsCount,
+            AuthorizedSessions = sessionDtos.Count,
+            PollerStatus = DescribeStatus(userSession, snapshot),
+            ActiveUserId = userSession.Id,
+            ActiveUserName = userSession.DisplayName,
+            ServerTimeUtc = DateTimeOffset.UtcNow
+        };
+
+        await Clients.Caller.ReceiveDiagnostics(forDisplay ? diagnostics.ForDisplay() : diagnostics);
+    }
+
+    private async Task SendAnonymousInitialStateToCallerAsync(HttpContext? httpContext, bool credentialCheckFailed)
+    {
+        // A failed check leaves the credential unknown, so only the empty list goes out
+        // and the client keeps its credential to retry.
+        if (!credentialCheckFailed && _credentialResolver.PresentsCredential(httpContext))
+        {
+            _logger.LogInformation(
+                "Rejected unknown credential on connection {ConnectionId}",
+                Context.ConnectionId);
+            await Clients.Caller.ReceiveCredentialRejected();
+        }
+
+        await Clients.Caller.ReceiveSessions(new List<AuthorizedSessionDto>());
+        await Clients.Caller.ReceiveDiagnostics(new DiagnosticsDto
+        {
+            ConnectedClients = _registry.ConnectedClientsCount,
+            AuthorizedSessions = 0,
+            PollerStatus = "Idle",
+            ActiveUserId = null,
+            ActiveUserName = null,
+            ServerTimeUtc = DateTimeOffset.UtcNow
+        });
     }
 
     private async Task SendSnapshotToCallerAsync(UserPlaybackSnapshot? snapshot, bool forDisplay)
