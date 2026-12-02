@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Cantus.Core.Search;
 
 /// <summary>Best local alignment found by <see cref="SmithWatermanAligner"/>.</summary>
@@ -28,9 +30,7 @@ internal static class SmithWatermanAligner
         Array.Fill(starts, -1, 0, fragmentLength);
 
         bool alive = false;
-        double best = 0;
-        int bestStart = -1;
-        int bestEnd = -1;
+        AlignmentResult best = new(0, -1, -1);
 
         for (int j = 0; j < columnCount; j++)
         {
@@ -45,64 +45,76 @@ internal static class SmithWatermanAligner
                 row = mismatchRow;
             }
 
-            double diagonal = 0;
-            int diagonalStart = -1;
-            double up = 0;
-            int upStart = -1;
-            double columnMax = 0;
-
-            for (int i = 0; i < fragmentLength; i++)
-            {
-                double left = scores[i];
-                int leftStart = starts[i];
-
-                double value = diagonal + row[i];
-                int valueStart = diagonal > 0 ? diagonalStart : j;
-
-                double skipLyric = left - LyricMatchConstants.GAP_LYRIC_PENALTY;
-                if (skipLyric > value)
-                {
-                    value = skipLyric;
-                    valueStart = leftStart;
-                }
-
-                double skipFragment = up - LyricMatchConstants.GAP_FRAGMENT_PENALTY;
-                if (skipFragment > value)
-                {
-                    value = skipFragment;
-                    valueStart = upStart;
-                }
-
-                if (value <= 0)
-                {
-                    value = 0;
-                    valueStart = -1;
-                }
-
-                diagonal = left;
-                diagonalStart = leftStart;
-                scores[i] = value;
-                starts[i] = valueStart;
-                up = value;
-                upStart = valueStart;
-
-                if (value > columnMax)
-                {
-                    columnMax = value;
-                }
-
-                if (value > best)
-                {
-                    best = value;
-                    bestStart = valueStart;
-                    bestEnd = j;
-                }
-            }
-
+            double columnMax = AlignColumn(j, row, fragmentLength, scores, starts, ref best);
             alive = columnMax > 0;
         }
 
-        return new AlignmentResult(best, bestStart, bestEnd);
+        return best;
+    }
+
+    /// <summary>Fills column <paramref name="column"/> in place and returns its highest cell.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double AlignColumn(
+        int column,
+        double[] row,
+        int fragmentLength,
+        double[] scores,
+        int[] starts,
+        ref AlignmentResult best)
+    {
+        double diagonal = 0;
+        int diagonalStart = -1;
+        double up = 0;
+        int upStart = -1;
+        double columnMax = 0;
+
+        for (int i = 0; i < fragmentLength; i++)
+        {
+            double left = scores[i];
+            int leftStart = starts[i];
+
+            double value = diagonal + row[i];
+            int valueStart = diagonal > 0 ? diagonalStart : column;
+
+            double skipLyric = left - LyricMatchConstants.GAP_LYRIC_PENALTY;
+            if (skipLyric > value)
+            {
+                value = skipLyric;
+                valueStart = leftStart;
+            }
+
+            double skipFragment = up - LyricMatchConstants.GAP_FRAGMENT_PENALTY;
+            if (skipFragment > value)
+            {
+                value = skipFragment;
+                valueStart = upStart;
+            }
+
+            if (value <= 0)
+            {
+                value = 0;
+                valueStart = -1;
+            }
+
+            diagonal = left;
+            diagonalStart = leftStart;
+            scores[i] = value;
+            starts[i] = valueStart;
+            up = value;
+            upStart = valueStart;
+
+            if (value > columnMax)
+            {
+                columnMax = value;
+            }
+
+            if (value > best.Best)
+            {
+                best = new AlignmentResult(value, valueStart, column);
+            }
+        }
+
+        return columnMax;
     }
 
     /// <summary>
