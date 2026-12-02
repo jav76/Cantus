@@ -74,8 +74,10 @@
                 <!-- Mobile Compact Header -->
                 <views:AdaptiveHeaderBar Grid.Row="0" ViewModel="{x:Bind ViewModel, Mode=OneWay}" />
 
-                <!-- Mobile Active View Switcher -->
-                <Grid Grid.Row="1">
+                <!-- Mobile Active View Switcher (a sideways swipe moves between tabs, see MobileTabSwipe).
+                     The transparent background makes empty stage space take the touch, so a swipe there
+                     is not lost to the backdrop behind the page. -->
+                <Grid x:Name="MobileTabContent" Grid.Row="1" Background="Transparent">
                     <!-- Tab 1: Lyrics Mode with Compact Top Strip -->
                     <Grid Visibility="{x:Bind GetMobileLyricsVisibility(Layout.MobileView), Mode=OneWay}"
                           RowDefinitions="Auto,*"

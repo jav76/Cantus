@@ -181,6 +181,27 @@ public sealed class ResponsiveLayoutManagerTests
     }
 
     [Fact]
+    public void StepMobileView_MovesOneTabAndStopsAtTheEnds()
+    {
+        ResponsiveLayoutManager layout = new();
+        layout.MobileView = MobileViewMode.Lyrics;
+
+        layout.StepMobileView(forward: false).Should().BeFalse();
+        layout.MobileView.Should().Be(MobileViewMode.Lyrics);
+
+        layout.StepMobileView(forward: true).Should().BeTrue();
+        layout.MobileView.Should().Be(MobileViewMode.NowPlaying);
+        layout.StepMobileView(forward: true).Should().BeTrue();
+        layout.MobileView.Should().Be(MobileViewMode.SyncAndSettings);
+
+        layout.StepMobileView(forward: true).Should().BeFalse();
+        layout.MobileView.Should().Be(MobileViewMode.SyncAndSettings);
+
+        layout.StepMobileView(forward: false).Should().BeTrue();
+        layout.MobileView.Should().Be(MobileViewMode.NowPlaying);
+    }
+
+    [Fact]
     public void MobileViewMode_Cycling_AdvancesThroughTabsCorrectly()
     {
         // Arrange

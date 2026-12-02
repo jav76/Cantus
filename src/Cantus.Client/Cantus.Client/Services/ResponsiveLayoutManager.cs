@@ -336,6 +336,22 @@ public sealed class ResponsiveLayoutManager : INotifyPropertyChanged
         };
     }
 
+    /// <summary>
+    /// Moves one mobile tab forward (<paramref name="forward"/>) or back, stopping at the first
+    /// and last tab. Returns false when there was no tab to move to.
+    /// </summary>
+    public bool StepMobileView(bool forward)
+    {
+        int next = (int)MobileView + (forward ? 1 : -1);
+        if (next < 0 || next > (int)MobileViewMode.SyncAndSettings)
+        {
+            return false;
+        }
+
+        MobileView = (MobileViewMode)next;
+        return true;
+    }
+
     private void NotifyBreakpointDependentProperties()
     {
         OnPropertyChanged(nameof(IsSmall));
