@@ -196,55 +196,25 @@ public sealed class SongLookupService : ISongLookupService
                 continue;
             }
 
-            if (deadline.IsCancellationRequested)
+            if (!TryGetLookupPermits(slot, deadline.IsCancellationRequested, out int permits))
             {
-                slot.State = SongLookupProviderState.Unavailable;
                 continue;
             }
 
-            int permits = _rateGate.GetAvailableLookupPermits(slot.Name);
-            if (permits <= 0)
-            {
-                slot.MarkRateLimited(_rateGate.GetRetryAfter(slot.Name, isLookup: true));
-                continue;
-            }
-
-            IReadOnlyList<string> titleGuesses = [];
-            int requestCost = NETEASE_REQUESTS_PER_SEARCH;
-
-            // An answer from fewer title guesses than a full search would send is
-            // incomplete, so it is not cached as the provider's answer.
-            bool cacheable = true;
-            if (slot.Name == LrclibLyricsProvider.PROVIDER_NAME)
-            {
-                int allowed = Math.Min(
-                    LrclibLyricsProvider.MAX_TITLE_GUESSES,
-                    MAX_PROVIDER_REQUESTS_PER_LOOKUP - requestsSent);
-                IReadOnlyList<string> fullGuesses = TitleGuessGenerator.Generate(
-                    run.Fragment.Tokens,
-                    allowed,
-                    run.Snapshot.Terms);
-                titleGuesses = fullGuesses.Take(permits).ToList();
-                requestCost = titleGuesses.Count;
-                cacheable = titleGuesses.Count == fullGuesses.Count;
-            }
+            (IReadOnlyList<string> titleGuesses, int requestCost, bool cacheable) =
+                PlanRequest(slot, run, permits, requestsSent);
 
             if (requestCost == 0 || requestsSent + requestCost > MAX_PROVIDER_REQUESTS_PER_LOOKUP)
             {
                 continue;
             }
 
-            if (!budgetSpent)
+            if (!budgetSpent && !TryAcquireBudget(slot, spotifyUserId))
             {
-                if (!_budget.TryAcquire(spotifyUserId, out TimeSpan budgetRetryAfter))
-                {
-                    slot.MarkRateLimited(budgetRetryAfter);
-                    continue;
-                }
-
-                budgetSpent = true;
+                continue;
             }
 
+            budgetSpent = true;
             requestsSent += requestCost;
             IReadOnlyList<LyricsFragmentHit>? hits = await SearchProviderAsync(
                 slot,
@@ -254,17 +224,84 @@ public sealed class SongLookupService : ISongLookupService
 
             if (hits is not null)
             {
-                slot.State = SongLookupProviderState.Ok;
-
-                // A provider cut short by the deadline returns what it found so far.
-                if (cacheable && !linked.IsCancellationRequested)
-                {
-                    _queryCache.Store(slot.Name, cacheKey, hits);
-                }
-
-                run.AddHits(slot.Name, hits);
+                RecordHits(run, slot, cacheKey, hits, cacheable, linked.Token);
             }
         }
+    }
+
+    /// <summary>The provider's lookup permits, or false after marking the slot unavailable or rate limited.</summary>
+    private bool TryGetLookupPermits(ProviderSlot slot, bool deadlinePassed, out int permits)
+    {
+        permits = 0;
+        if (deadlinePassed)
+        {
+            slot.State = SongLookupProviderState.Unavailable;
+            return false;
+        }
+
+        permits = _rateGate.GetAvailableLookupPermits(slot.Name);
+        if (permits <= 0)
+        {
+            slot.MarkRateLimited(_rateGate.GetRetryAfter(slot.Name, isLookup: true));
+            return false;
+        }
+
+        return true;
+    }
+
+    private static (IReadOnlyList<string> TitleGuesses, int RequestCost, bool Cacheable) PlanRequest(
+        ProviderSlot slot,
+        LookupRun run,
+        int permits,
+        int requestsSent)
+    {
+        if (slot.Name != LrclibLyricsProvider.PROVIDER_NAME)
+        {
+            return ([], NETEASE_REQUESTS_PER_SEARCH, true);
+        }
+
+        int allowed = Math.Min(
+            LrclibLyricsProvider.MAX_TITLE_GUESSES,
+            MAX_PROVIDER_REQUESTS_PER_LOOKUP - requestsSent);
+        IReadOnlyList<string> fullGuesses = TitleGuessGenerator.Generate(
+            run.Fragment.Tokens,
+            allowed,
+            run.Snapshot.Terms);
+        IReadOnlyList<string> titleGuesses = fullGuesses.Take(permits).ToList();
+
+        // An answer from fewer title guesses than a full search would send is
+        // incomplete, so it is not cached as the provider's answer.
+        return (titleGuesses, titleGuesses.Count, titleGuesses.Count == fullGuesses.Count);
+    }
+
+    private bool TryAcquireBudget(ProviderSlot slot, string spotifyUserId)
+    {
+        if (_budget.TryAcquire(spotifyUserId, out TimeSpan budgetRetryAfter))
+        {
+            return true;
+        }
+
+        slot.MarkRateLimited(budgetRetryAfter);
+        return false;
+    }
+
+    private void RecordHits(
+        LookupRun run,
+        ProviderSlot slot,
+        string cacheKey,
+        IReadOnlyList<LyricsFragmentHit> hits,
+        bool cacheable,
+        CancellationToken linkedToken)
+    {
+        slot.State = SongLookupProviderState.Ok;
+
+        // A provider cut short by the deadline returns what it found so far.
+        if (cacheable && !linkedToken.IsCancellationRequested)
+        {
+            _queryCache.Store(slot.Name, cacheKey, hits);
+        }
+
+        run.AddHits(slot.Name, hits);
     }
 
     /// <summary>The provider's hits, or null after marking the slot unavailable or rate limited.</summary>

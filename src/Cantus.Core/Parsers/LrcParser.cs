@@ -125,7 +125,6 @@ public static class LrcParser
         List<LyricSyllable> syllables = new();
         StringBuilder cleanBuilder = new();
         int idx = 0;
-        TimeSpan currentSyllableTime = lineTimestamp;
 
         if (firstAngle > 0)
         {
@@ -140,52 +139,72 @@ public static class LrcParser
 
         while (idx < span.Length)
         {
-            if (span[idx] == '<')
+            if (span[idx] == '<' && TryReadTimedWord(span, ref idx, cleanBuilder, syllables))
             {
-                int closeAngle = span[idx..].IndexOf('>');
-                if (closeAngle > 0)
-                {
-                    ReadOnlySpan<char> tag = span.Slice(idx + 1, closeAngle - 1);
-                    if (TryParseTimestamp(tag, out TimeSpan tagTs))
-                    {
-                        currentSyllableTime = tagTs;
-                        idx += closeAngle + 1;
-
-                        int nextAngle = span[idx..].IndexOf('<');
-                        int wordLen = nextAngle >= 0 ? nextAngle : span.Length - idx;
-                        string wordText = span.Slice(idx, wordLen).Trim().ToString();
-                        idx += wordLen;
-
-                        if (!string.IsNullOrEmpty(wordText))
-                        {
-                            if (cleanBuilder.Length > 0 && cleanBuilder[^1] != ' ')
-                            {
-                                cleanBuilder.Append(' ');
-                            }
-                            cleanBuilder.Append(wordText);
-                            syllables.Add(new LyricSyllable(currentSyllableTime, TimeSpan.Zero, wordText));
-                        }
-                        continue;
-                    }
-                }
+                continue;
             }
 
             cleanBuilder.Append(span[idx]);
             idx++;
         }
 
-        if (syllables.Count > 1)
-        {
-            for (int i = 0; i < syllables.Count - 1; i++)
-            {
-                LyricSyllable cur = syllables[i];
-                LyricSyllable next = syllables[i + 1];
-                TimeSpan dur = next.Timestamp > cur.Timestamp ? next.Timestamp - cur.Timestamp : TimeSpan.Zero;
-                syllables[i] = new LyricSyllable(cur.Timestamp, dur, cur.Text);
-            }
-        }
+        AssignDurations(syllables);
 
         return (cleanBuilder.ToString().Trim(), syllables.Count > 0 ? syllables : null);
+    }
+
+    /// <summary>
+    /// Reads a <c>&lt;mm:ss.xx&gt;</c> tag at <paramref name="idx"/> and the word after it,
+    /// advancing <paramref name="idx"/> past both. False, with <paramref name="idx"/>
+    /// unchanged, when the tag is not a timestamp.
+    /// </summary>
+    private static bool TryReadTimedWord(
+        ReadOnlySpan<char> span,
+        ref int idx,
+        StringBuilder cleanBuilder,
+        List<LyricSyllable> syllables)
+    {
+        int closeAngle = span[idx..].IndexOf('>');
+        if (closeAngle <= 0)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> tag = span.Slice(idx + 1, closeAngle - 1);
+        if (!TryParseTimestamp(tag, out TimeSpan tagTs))
+        {
+            return false;
+        }
+
+        idx += closeAngle + 1;
+
+        int nextAngle = span[idx..].IndexOf('<');
+        int wordLen = nextAngle >= 0 ? nextAngle : span.Length - idx;
+        string wordText = span.Slice(idx, wordLen).Trim().ToString();
+        idx += wordLen;
+
+        if (!string.IsNullOrEmpty(wordText))
+        {
+            if (cleanBuilder.Length > 0 && cleanBuilder[^1] != ' ')
+            {
+                cleanBuilder.Append(' ');
+            }
+            cleanBuilder.Append(wordText);
+            syllables.Add(new LyricSyllable(tagTs, TimeSpan.Zero, wordText));
+        }
+
+        return true;
+    }
+
+    private static void AssignDurations(List<LyricSyllable> syllables)
+    {
+        for (int i = 0; i < syllables.Count - 1; i++)
+        {
+            LyricSyllable cur = syllables[i];
+            LyricSyllable next = syllables[i + 1];
+            TimeSpan dur = next.Timestamp > cur.Timestamp ? next.Timestamp - cur.Timestamp : TimeSpan.Zero;
+            syllables[i] = new LyricSyllable(cur.Timestamp, dur, cur.Text);
+        }
     }
 
     public static bool TryParseTimestamp(ReadOnlySpan<char> span, out TimeSpan timestamp)
