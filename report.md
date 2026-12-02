@@ -2,7 +2,7 @@
 
 - **Project**: `Cantus`
 - **Quality Gate**: **ERROR**
-- **Generated (UTC)**: `2026-12-02T00:42:01Z`
+- **Generated (UTC)**: `2026-12-02T02:26:24Z`
 - **Repository**: https://github.com/jav76/Cantus
 - **Public Dashboard**: https://jav76.github.io/Cantus/
 
@@ -11,12 +11,12 @@
 | Quality Gate | ERROR |
 | Reliability Rating / Issues | C (2) |
 | Security Rating / Issues | A (0) |
-| Maintainability Rating / Issues | A (3009) |
-| Coverage | 74.7% |
+| Maintainability Rating / Issues | A (3021) |
+| Coverage | 74.6% |
 | Duplicated Lines | 0.4% |
-| Lines of Code (NCLOC) | 40.5k |
+| Lines of Code (NCLOC) | 40.7k |
 | Technical Debt | 3h41min |
-| Open Issues (total) | 3011 |
+| Open Issues (total) | 3023 |
 | Open Security Hotspots | 0 |
 | SARIF Exported Findings | 0 |
 
@@ -24,8 +24,8 @@
 
 | Metric | Status | Actual | Threshold |
 | :--- | :--- | :--- | :--- |
-| `new_coverage` | OK | 73.8 | LT 50 |
-| `new_duplicated_lines_density` | OK | 0.02743 | GT 5 |
+| `new_coverage` | OK | 73.5 | LT 50 |
+| `new_duplicated_lines_density` | OK | 0.0272 | GT 5 |
 | `new_software_quality_reliability_rating` | ERROR | 3 | GT 2 |
 | `new_software_quality_security_rating` | OK | 1 | GT 2 |
 

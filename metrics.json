@@ -1,6 +1,6 @@
 {
   "projectKey": "Cantus",
-  "generatedAt": "2026-12-02T00:42:01Z",
+  "generatedAt": "2026-12-02T02:26:24Z",
   "qualityGate": {
     "status": "ERROR",
     "conditions": [
@@ -9,14 +9,14 @@
         "metricKey": "new_coverage",
         "comparator": "LT",
         "errorThreshold": "50",
-        "actualValue": "73.8"
+        "actualValue": "73.5"
       },
       {
         "status": "OK",
         "metricKey": "new_duplicated_lines_density",
         "comparator": "GT",
         "errorThreshold": "5",
-        "actualValue": "0.02743"
+        "actualValue": "0.0272"
       },
       {
         "status": "ERROR",
@@ -35,10 +35,10 @@
     ]
   },
   "measures": {
-    "coverage": "74.7",
+    "coverage": "74.6",
     "reliability_rating": "3.0",
     "duplicated_lines_density": "0.4",
-    "code_smells": "3009",
+    "code_smells": "3021",
     "software_quality_security_rating": "1.0",
     "security_rating": "1.0",
     "software_quality_security_issues": "0",
@@ -49,38 +49,38 @@
     "bugs": "2",
     "alert_status": "ERROR",
     "software_quality_reliability_issues": "2",
-    "ncloc": "40547",
-    "software_quality_maintainability_issues": "3009",
+    "ncloc": "40699",
+    "software_quality_maintainability_issues": "3021",
     "software_quality_reliability_rating": "3.0",
     "vulnerabilities": "0",
     "software_quality_maintainability_rating": "1.0"
   },
   "issueSummary": {
-    "totalOpenIssues": 3011,
+    "totalOpenIssues": 3023,
     "openHotspots": 0,
     "sarifResults": 0,
     "bySoftwareQuality": {
       "RELIABILITY": 2,
       "SECURITY": 0,
-      "MAINTAINABILITY": 3009
+      "MAINTAINABILITY": 3021
     },
     "byImpactSeverity": {
       "BLOCKER": 0,
       "HIGH": 2,
       "MEDIUM": 24,
       "LOW": 8,
-      "INFO": 2977
+      "INFO": 2989
     },
     "byLegacySeverity": {
       "BLOCKER": 0,
       "CRITICAL": 2,
       "MAJOR": 24,
       "MINOR": 8,
-      "INFO": 2977
+      "INFO": 2989
     }
   },
   "totalsReported": {
-    "issues": 3011,
+    "issues": 3023,
     "hotspots": 0
   },
   "repoUrl": "https://github.com/jav76/Cantus"
