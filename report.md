@@ -2,7 +2,7 @@
 
 - **Project**: `Cantus`
 - **Quality Gate**: **ERROR**
-- **Generated (UTC)**: `2026-12-02T02:26:24Z`
+- **Generated (UTC)**: `2026-12-02T19:36:59Z`
 - **Repository**: https://github.com/jav76/Cantus
 - **Public Dashboard**: https://jav76.github.io/Cantus/
 
@@ -11,12 +11,12 @@
 | Quality Gate | ERROR |
 | Reliability Rating / Issues | C (2) |
 | Security Rating / Issues | A (0) |
-| Maintainability Rating / Issues | A (3021) |
-| Coverage | 74.6% |
+| Maintainability Rating / Issues | A (3022) |
+| Coverage | 74.4% |
 | Duplicated Lines | 0.4% |
-| Lines of Code (NCLOC) | 40.7k |
+| Lines of Code (NCLOC) | 40.9k |
 | Technical Debt | 3h41min |
-| Open Issues (total) | 3023 |
+| Open Issues (total) | 3024 |
 | Open Security Hotspots | 0 |
 | SARIF Exported Findings | 0 |
 
@@ -24,8 +24,8 @@
 
 | Metric | Status | Actual | Threshold |
 | :--- | :--- | :--- | :--- |
-| `new_coverage` | OK | 73.5 | LT 50 |
-| `new_duplicated_lines_density` | OK | 0.0272 | GT 5 |
+| `new_coverage` | OK | 72.9 | LT 50 |
+| `new_duplicated_lines_density` | OK | 0.02703 | GT 5 |
 | `new_software_quality_reliability_rating` | ERROR | 3 | GT 2 |
 | `new_software_quality_security_rating` | OK | 1 | GT 2 |
 
@@ -33,7 +33,7 @@
 
 | Kind | Severity | Rule | Location | Message |
 | :--- | :--- | :--- | :--- | :--- |
-| Issue | CRITICAL/HIGH | `csharpsquid:S2696` | `src/Cantus.Client/Cantus.Client/Views/Visualizer/VisualizerView.cs:181` | Make the enclosing instance method 'static' or remove this set on the 'static' field. |
+| Issue | CRITICAL/HIGH | `csharpsquid:S2696` | `src/Cantus.Client/Cantus.Client/Views/Visualizer/VisualizerView.cs:180` | Make the enclosing instance method 'static' or remove this set on the 'static' field. |
 | Issue | CRITICAL/HIGH | `python:S3776` | `scripts/generate_icons.py:123` | Refactor this function to reduce its Cognitive Complexity from 18 to the 15 allowed. |
 | Issue | MAJOR/MEDIUM | `csharpsquid:S1244` | `src/Cantus.Client/Cantus.Client/ViewModels/VisualizerViewModel.cs:330` | Do not check floating point inequality with exact values, use a range instead. |
 | Issue | MAJOR/MEDIUM | `csharpsquid:S1244` | `src/Cantus.Client/Cantus.Client/ViewModels/VisualizerViewModel.cs:330` | Do not check floating point inequality with exact values, use a range instead. |
