@@ -135,19 +135,7 @@ public sealed class VisualizerQualityGovernor
             _lastChangeMs = nowMs;
         }
 
-        if (_windowCount == WINDOW_FRAMES)
-        {
-            _windowSum -= _window[_windowNext];
-        }
-        else
-        {
-            _windowCount++;
-        }
-
-        _window[_windowNext] = milliseconds;
-        _windowSum += milliseconds;
-        _windowNext = (_windowNext + 1) % WINDOW_FRAMES;
-        if (_windowCount < WINDOW_FRAMES)
+        if (!AddToWindow(milliseconds))
         {
             return false;
         }
@@ -169,6 +157,30 @@ public sealed class VisualizerQualityGovernor
             return true;
         }
 
+        return TryStepUp(mean, nowMs);
+    }
+
+    /// <summary>Adds one paint cost to the running window.</summary>
+    /// <returns>True once the window is full.</returns>
+    private bool AddToWindow(double milliseconds)
+    {
+        if (_windowCount == WINDOW_FRAMES)
+        {
+            _windowSum -= _window[_windowNext];
+        }
+        else
+        {
+            _windowCount++;
+        }
+
+        _window[_windowNext] = milliseconds;
+        _windowSum += milliseconds;
+        _windowNext = (_windowNext + 1) % WINDOW_FRAMES;
+        return _windowCount == WINDOW_FRAMES;
+    }
+
+    private bool TryStepUp(double mean, long nowMs)
+    {
         // The frame rate comes back before the tier does, and its headroom is measured
         // against the shorter interval it would return to. A rate that cannot come back
         // keeps the tier where it is: more pixels at fewer frames is the wrong trade.
