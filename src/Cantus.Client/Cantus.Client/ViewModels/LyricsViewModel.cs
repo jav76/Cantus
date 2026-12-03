@@ -97,7 +97,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     private bool _isKaraokeModeEnabled;
     private bool _isVisualizerOnLyriclessTracks;
     private bool _isVisualizerOnLyricTracks;
-    private bool _isLyricsShown;
+    private bool _wasLyricsShown;
     private bool _isLyricsReplaced;
 
     public ObservableCollection<LyricLineViewModel> LyricLines { get; } = new();
@@ -386,9 +386,9 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         _isLyricsReplaced = isReplaced;
 
         bool isLyricsShown = IsLyricsShown;
-        if (_isLyricsShown != isLyricsShown)
+        if (_wasLyricsShown != isLyricsShown)
         {
-            _isLyricsShown = isLyricsShown;
+            _wasLyricsShown = isLyricsShown;
             NotifyLyricsVisibilities();
         }
 
