@@ -24,6 +24,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     private readonly ResponsiveLayoutManager _layoutManager;
     private readonly Microsoft.UI.Dispatching.DispatcherQueue? _dispatcherQueue;
     private readonly IClientPreferences _preferences;
+    private readonly TrackCardViewModel _trackCard;
     private readonly PlaybackTransport _transport;
     private readonly PlaybackTiming _timing;
     private readonly SessionViewModel _session;
@@ -112,6 +113,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     public SongLookupViewModel Lookup => _lookup;
     public ThemeManager Theme => _themeManager;
     public ResponsiveLayoutManager Layout => _layoutManager;
+    public TrackCardViewModel TrackCard => _trackCard;
 
     public Microsoft.UI.Xaml.Media.ImageSource? AmbientBackgroundSource => _ambientBackdrop.Source;
     public Visibility AmbientBackgroundVisibility => _ambientBackdrop.Source is null ? Visibility.Collapsed : Visibility.Visible;
@@ -815,6 +817,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             timeProvider,
             RunOnUIThread);
         _pairing.DisplayEnded += () => ClearPlayback(resetTransport: true);
+        _trackCard = new TrackCardViewModel(_preferences, timeProvider, RunOnUIThread);
         _effects.ApplyDeviceRole(_pairing.IsDisplay);
         _visualizer.ApplyDeviceRole(_pairing.IsDisplay);
         _pairing.PropertyChanged += (_, e) =>

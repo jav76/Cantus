@@ -50,20 +50,16 @@
                 <!-- Adaptive Header Bar -->
                 <views:AdaptiveHeaderBar Grid.Row="0" ViewModel="{x:Bind ViewModel, Mode=OneWay}" />
 
-                <!-- Main Work Area: Left Sidebar (Track Card) + Right (Lyrics Stage) -->
-                <Grid Grid.Row="1"
-                      ColumnDefinitions="Auto,*"
-                      ColumnSpacing="{x:Bind GetColumnSpacing(Layout.CurrentBreakpoint), Mode=OneWay}">
-                    
-                    <!-- Left Rail: Track Metadata & Controls Card -->
-                    <views:AdaptiveTrackCard Grid.Column="0"
-                                            Width="{x:Bind Layout.SidePanelWidth, Mode=OneWay}"
-                                            ViewModel="{x:Bind ViewModel, Mode=OneWay}" />
-
-                    <!-- Right Stage: Real-Time Karaoke Lyrics Stage -->
+                <!-- Main Work Area: Track card on the left, lyrics stage beside it. The lyrics start after
+                     the pinned card, or after the Auto-hide handle lane, and the card host sits on top so an
+                     auto-hidden card slides over the lyrics without reflowing them. -->
+                <Grid Grid.Row="1">
                     <views:LyricsStageView x:Name="StandardLyricsStage"
-                                          Grid.Column="1"
+                                          Margin="{x:Bind GetStandardLyricsMargin(TrackCard.Mode, Layout.SidePanelWidth, Layout.CurrentBreakpoint), Mode=OneWay}"
                                           ViewModel="{x:Bind ViewModel, Mode=OneWay}" />
+
+                    <views:TrackCardHost x:Name="StandardTrackCardHost"
+                                         ViewModel="{x:Bind ViewModel, Mode=OneWay}" />
                 </Grid>
             </Grid>
 

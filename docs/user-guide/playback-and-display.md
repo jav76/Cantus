@@ -47,6 +47,18 @@ On small layouts the header keeps only the brand, the connection dot, the accoun
 
 On a touch screen, swipe left or right across a tab to move to the next or previous tab. The swipe stops at the first and last tab. Scrolling up and down, dragging the seek bar or a slider, and slow drags never switch tabs.
 
+### Auto-Hide the Track Card
+
+On Medium and Large layouts, the pin tab at the top right of the track card switches it between **Pinned** and **Auto-hide**. Press <kbd>P</kbd> to do the same.
+
+- **Pinned** (default): the card keeps its own column beside the lyrics.
+- **Auto-hide**: the lyrics take the full width and the card shrinks to a thin grip at the left edge of the window.
+    - **Mouse:** hover the left edge to slide the card out over the lyrics. It slides back shortly after the pointer leaves it.
+    - **Touch:** tap the grip to open the card, and tap the lyrics to close it.
+    - **Keyboard:** <kbd>Tab</kbd> to the grip to open the card, and press <kbd>Esc</kbd> to close it.
+- The card stays out while a menu or dialog it opened is showing, while you drag a slider on it, or while keyboard focus is inside it.
+- The choice is saved on each device, including a [paired Display](displays.md), and applies to both Medium and Large layouts. Small layouts and kiosk mode are not affected.
+
 ---
 
 ## Auto-Scrolling & Interactive Controls
@@ -134,7 +146,8 @@ When the Cantus window is focused, and focus is not in a text field, these keys 
 | Key | Action | Description |
 | :--- | :--- | :--- |
 | <kbd>K</kbd> / <kbd>F11</kbd> | **Toggle Kiosk Mode** | Switches between the normal layout and the 10-foot kiosk lyrics stage. It does not change browser fullscreen. |
-| <kbd>Esc</kbd> | **Exit Kiosk Mode** | Leaves the kiosk stage. |
+| <kbd>Esc</kbd> | **Exit Kiosk Mode** | Leaves the kiosk stage. Outside kiosk mode, closes an auto-hidden track card that is out. |
+| <kbd>P</kbd> | **Pin / Auto-hide Track Card** | On Medium and Large layouts only: switches the track card between Pinned and [Auto-hide](#auto-hide-the-track-card). |
 | <kbd>[</kbd> | **Lyrics Earlier (-50ms)** | Lowers this device's latency compensation, so lyrics render earlier. Use it when lyrics trail the audio. |
 | <kbd>]</kbd> | **Lyrics Later (+50ms)** | Raises this device's latency compensation, so lyrics render later. Use it when lyrics run ahead of the audio. |
 | <kbd>T</kbd> | **Cycle Theme** | Switches to the next theme. To pick one directly, use the **Theme** menu in the header. See [Theming](theming.md). |

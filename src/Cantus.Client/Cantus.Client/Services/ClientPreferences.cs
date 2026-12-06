@@ -17,6 +17,7 @@ public sealed class ClientPreferences : IClientPreferences
     public const bool DEFAULT_VISUALIZER_ENABLED = true;
     public const bool DEFAULT_VISUALIZER_ON_LYRIC_TRACKS = false;
     public const VisualizerStyle DEFAULT_VISUALIZER_STYLE = VisualizerStyle.Auto;
+    public const TrackCardMode DEFAULT_TRACK_CARD_MODE = TrackCardMode.Pinned;
 
     private const string KEY_THEME = "cantus_theme";
     private const string KEY_AUTOSCROLL = "cantus_autoscroll";
@@ -31,6 +32,7 @@ public sealed class ClientPreferences : IClientPreferences
     private const string KEY_VISUALIZER = "cantus_visualizer";
     private const string KEY_VISUALIZER_ON_LYRIC_TRACKS = "cantus_visualizer_lyric_tracks";
     private const string KEY_VISUALIZER_STYLE = "cantus_visualizer_style";
+    private const string KEY_TRACK_CARD_MODE = "cantus_track_card_mode";
     private const bool DEFAULT_AUTOSCROLL_ENABLED = true;
     private const bool DEFAULT_KARAOKE_ENABLED = true;
 
@@ -125,6 +127,17 @@ public sealed class ClientPreferences : IClientPreferences
                 ? style
                 : DEFAULT_VISUALIZER_STYLE;
         set => _store.SetValue(KEY_VISUALIZER_STYLE, value.ToString());
+    }
+
+    /// <summary>Stored by enum name, so reordering <see cref="Models.TrackCardMode"/> keeps saved choices.</summary>
+    public TrackCardMode TrackCardMode
+    {
+        get => _store.GetValue(KEY_TRACK_CARD_MODE) is string s
+            && Enum.TryParse(s, out TrackCardMode mode)
+            && Enum.IsDefined(mode)
+                ? mode
+                : DEFAULT_TRACK_CARD_MODE;
+        set => _store.SetValue(KEY_TRACK_CARD_MODE, value.ToString());
     }
 
     public int LatencyCompensationMs

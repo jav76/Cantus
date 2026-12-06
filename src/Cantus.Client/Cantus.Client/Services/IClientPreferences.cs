@@ -48,6 +48,9 @@ public interface IClientPreferences
     /// <summary>The visualizer style. Auto by default.</summary>
     VisualizerStyle VisualizerStyle { get; set; }
 
+    /// <summary>Whether the Track card is pinned or set to Auto-hide. Pinned by default.</summary>
+    TrackCardMode TrackCardMode { get; set; }
+
     /// <summary>Device latency compensation, clamped to the supported range on read and write.</summary>
     int LatencyCompensationMs { get; set; }
 }

@@ -1,0 +1,116 @@
+<UserControl x:Class="Cantus.Client.Views.TrackCardHost"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:Cantus.Client.Views">
+
+    <UserControl.Resources>
+        <!-- The handle: a transparent lane along the window edge with a short grip in it. The grip
+             brightens to the accent on hover and keyboard focus. -->
+        <ControlTemplate x:Key="TrackCardHandleTemplate" TargetType="Button">
+            <Grid Background="Transparent">
+                <VisualStateManager.VisualStateGroups>
+                    <VisualStateGroup x:Name="CommonStates">
+                        <VisualState x:Name="Normal" />
+                        <VisualState x:Name="PointerOver">
+                            <VisualState.Setters>
+                                <Setter Target="Grip.Background" Value="{ThemeResource CantusPrimaryAccentBrush}" />
+                                <Setter Target="Grip.Opacity" Value="1" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Pressed">
+                            <VisualState.Setters>
+                                <Setter Target="Grip.Background" Value="{ThemeResource CantusPrimaryAccentBrush}" />
+                                <Setter Target="Grip.Opacity" Value="1" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Disabled" />
+                    </VisualStateGroup>
+                    <VisualStateGroup x:Name="FocusStates">
+                        <VisualState x:Name="Unfocused" />
+                        <VisualState x:Name="Focused">
+                            <VisualState.Setters>
+                                <Setter Target="Grip.Background" Value="{ThemeResource CantusPrimaryAccentBrush}" />
+                                <Setter Target="Grip.Opacity" Value="1" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="PointerFocused" />
+                    </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+
+                <Border x:Name="Grip"
+                        Width="5"
+                        Height="72"
+                        Margin="{TemplateBinding Padding}"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        CornerRadius="3"
+                        Background="{TemplateBinding Foreground}"
+                        Opacity="0.55" />
+            </Grid>
+        </ControlTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- Covers the lyrics while an auto-hidden card is out: a click or tap here closes the card
+             instead of seeking to the lyric line under it. -->
+        <Border Background="Transparent"
+                Visibility="{x:Bind TrackCard.DismissLayerVisibility, Mode=OneWay}"
+                Tapped="OnDismissLayerTapped" />
+
+        <!-- Auto-hide handle. Its negative left margin pulls it into the page padding, so the lane
+             starts at the window edge where the pointer lands. -->
+        <Button x:Name="Handle"
+                Template="{StaticResource TrackCardHandleTemplate}"
+                Visibility="{x:Bind TrackCard.HandleVisibility, Mode=OneWay}"
+                Width="{x:Bind GetHandleWidth(Layout.ContentPadding), Mode=OneWay}"
+                Margin="{x:Bind GetHandleMargin(Layout.ContentPadding), Mode=OneWay}"
+                Padding="8,0,0,0"
+                MinWidth="0"
+                MinHeight="0"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Stretch"
+                Foreground="{x:Bind Theme.TextMutedBrush, Mode=OneWay}"
+                AutomationProperties.Name="Show track card"
+                ToolTipService.ToolTip="Show track card"
+                Click="OnHandleClicked" />
+
+        <!-- The card and its pin tab. Pinned, it fills the space MainPage leaves beside the lyrics;
+             auto-hidden, it slides in over them. -->
+        <Grid x:Name="CardHost"
+              Width="{x:Bind Layout.SidePanelWidth, Mode=OneWay}"
+              HorizontalAlignment="Left">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="CardSlide" />
+            </Grid.RenderTransform>
+
+            <!-- Soft shadow, only while the card floats over the lyrics -->
+            <Border Margin="-2,2,-6,-8"
+                    CornerRadius="24"
+                    Background="#59000000"
+                    Visibility="{x:Bind TrackCard.HandleVisibility, Mode=OneWay}" />
+
+            <views:AdaptiveTrackCard ViewModel="{x:Bind ViewModel, Mode=OneWay}" />
+
+            <!-- Pin tab: half inside the card's padding, half in the gap beside it -->
+            <Button x:Name="PinTab"
+                    Width="32"
+                    Height="44"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Padding="0"
+                    Margin="0,28,-16,0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    CornerRadius="10"
+                    Background="{x:Bind Theme.SurfaceCardBrush, Mode=OneWay}"
+                    BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}"
+                    BorderThickness="1"
+                    Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind TrackCard.PinLabel, Mode=OneWay}"
+                    ToolTipService.ToolTip="{x:Bind TrackCard.PinLabel, Mode=OneWay}"
+                    Click="OnPinTabClicked">
+                <views:CantusIcon Kind="{x:Bind TrackCard.PinIcon, Mode=OneWay}" Size="15" />
+            </Button>
+        </Grid>
+    </Grid>
+</UserControl>
