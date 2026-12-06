@@ -4,6 +4,7 @@ using System.Text.Json;
 using Cantus.Core.Interfaces;
 using Cantus.Core.Models;
 using Cantus.Server.Models;
+using Cantus.Server.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -13,7 +14,7 @@ using Xunit;
 
 namespace Cantus.Server.Tests.Endpoints;
 
-public sealed class LyricsEndpointsTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class LyricsEndpointsTests : IClassFixture<CantusWebApplicationFactory>
 {
     private const string SESSION_ID = "sess-1";
 
@@ -21,7 +22,7 @@ public sealed class LyricsEndpointsTests : IClassFixture<WebApplicationFactory<P
     private readonly Mock<ILyricsCacheRepository> _mockCacheRepo = new();
     private readonly Mock<ISpotifyAuthService> _mockAuthService = new();
 
-    public LyricsEndpointsTests(WebApplicationFactory<Program> factory)
+    public LyricsEndpointsTests(CantusWebApplicationFactory factory)
     {
         _factory = factory.WithWebHostBuilder(builder =>
         {

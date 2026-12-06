@@ -4,6 +4,7 @@ using Cantus.Core.Interfaces;
 using Cantus.Core.Models;
 using Cantus.Infrastructure.Sessions;
 using Cantus.Server.Models;
+using Cantus.Server.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -14,7 +15,7 @@ using Xunit;
 namespace Cantus.Server.Tests.Endpoints;
 
 /// <summary>Sign-in with the user's own Spotify app, the setup info endpoint and the failure pages.</summary>
-public sealed class SpotifyOwnAppEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class SpotifyOwnAppEndpointTests : IClassFixture<CantusWebApplicationFactory>
 {
     private const string SERVER_CLIENT_ID = "0123456789abcdef0123456789abcdef";
     private const string OWN_CLIENT_ID = "fedcba9876543210fedcba9876543210";
@@ -24,7 +25,7 @@ public sealed class SpotifyOwnAppEndpointTests : IClassFixture<WebApplicationFac
     private readonly WebApplicationFactory<Program> _baseFactory;
     private readonly Mock<ISpotifyAuthService> _mockAuthService = new();
 
-    public SpotifyOwnAppEndpointTests(WebApplicationFactory<Program> factory)
+    public SpotifyOwnAppEndpointTests(CantusWebApplicationFactory factory)
     {
         _baseFactory = factory;
         _mockAuthService

@@ -2,17 +2,18 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using Cantus.Server.Endpoints;
+using Cantus.Server.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace Cantus.Server.Tests.Endpoints;
 
-public sealed class HealthEndpointsTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class HealthEndpointsTests : IClassFixture<CantusWebApplicationFactory>
 {
     private readonly WebApplicationFactory<Program> _factory;
 
-    public HealthEndpointsTests(WebApplicationFactory<Program> factory)
+    public HealthEndpointsTests(CantusWebApplicationFactory factory)
     {
         _factory = factory;
     }

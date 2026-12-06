@@ -14,14 +14,14 @@ namespace Cantus.Server.Tests.Endpoints;
 /// Ending a Session (logout or Session revoke) deletes the owner's Displays, so every live
 /// connection of those Displays is told it was revoked and closed. Other owners' Displays stay.
 /// </summary>
-public sealed class SessionEndDisplayEndpointTests : IClassFixture<WebApplicationFactory<Program>>, IAsyncLifetime
+public sealed class SessionEndDisplayEndpointTests : IClassFixture<CantusWebApplicationFactory>, IAsyncLifetime
 {
     private const string LOGOUT = "POST /api/auth/logout";
     private const string REVOKE_SESSION = "DELETE /api/auth/sessions/{userId}";
 
     private readonly DisplayTestHost _host;
 
-    public SessionEndDisplayEndpointTests(WebApplicationFactory<Program> factory)
+    public SessionEndDisplayEndpointTests(CantusWebApplicationFactory factory)
     {
         _host = new DisplayTestHost(factory);
     }

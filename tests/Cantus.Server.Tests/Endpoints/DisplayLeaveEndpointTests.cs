@@ -14,13 +14,13 @@ namespace Cantus.Server.Tests.Endpoints;
 /// A paired screen removes itself with its own Display token: the same outcome as its owner
 /// revoking it, while every other Display and the owner's Session are left alone.
 /// </summary>
-public sealed class DisplayLeaveEndpointTests : IClassFixture<WebApplicationFactory<Program>>, IAsyncLifetime
+public sealed class DisplayLeaveEndpointTests : IClassFixture<CantusWebApplicationFactory>, IAsyncLifetime
 {
     private const string LEAVE_PATH = DisplayTestHost.DISPLAYS_PATH + "/self";
 
     private readonly DisplayTestHost _host;
 
-    public DisplayLeaveEndpointTests(WebApplicationFactory<Program> factory)
+    public DisplayLeaveEndpointTests(CantusWebApplicationFactory factory)
     {
         _host = new DisplayTestHost(factory);
     }
