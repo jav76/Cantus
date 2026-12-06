@@ -50,3 +50,9 @@ _Avoid_: result, match, hit, candidate (that term means a lyrics override candid
 
 **Own Spotify app**: A Spotify Developer app a user creates and signs in with by its Client ID, instead of the server's app. It has its own 5-user limit.
 _Avoid_: API key, user key, BYO key
+
+**Track card**: The panel beside the lyrics on Medium and Large layouts, holding the now-playing player, sync offset, account and Displays. It is either Pinned or set to Auto-hide.
+_Avoid_: side panel, sidebar, left rail
+
+**Auto-hide**: The Track card mode where it shrinks to a handle at the window edge and slides over the lyrics when you hover, focus or tap the handle. Pinned is the other mode, where it keeps its own column.
+_Avoid_: dock, collapse, minimize
