@@ -56,6 +56,8 @@ PHOSPHOR_SHA256 = {
     "play": "885b3ed2095889c4ff063dac35dc424cb9f6c00273ab44e2f90dc9dadbee661a",
     "plus": "d688feb9dd2e41c1721d6906a05a2a42e18cd774762fe706d72b2bdfd91cddc4",
     "pulse": "9c1cc6fc4b2cd292b798294f8759c9e146b41cc5606357532fe200dd07b1323b",
+    "push-pin": "64c2dc8e17ac0dc1107990c1843654804f7960c35c49acdb5df5c45286910de1",
+    "push-pin-slash": "2ac456aab2f634900d8872c4ac740a608784769997225726252b2ba5add98334",
     "repeat": "12cef5f8ba7074921f909838088154a6847b936b11342c28daa475c62b71df86",
     "repeat-once": "fb93f05d413b97cd3d1736004661d4669cb9c7e84bf052f9fbb062ed3f478ece",
     "shuffle": "c3fdac72b005805ddf1078b858eecb55f288d7bc34573ffae276de02373bb6f2",
@@ -113,6 +115,8 @@ ICONS = {
     "Delete": ("trash", "Remove a display"),
     "Add": ("plus", "Add display, add to queue"),
     "Refresh": ("arrow-clockwise", "Refresh displays, re-fetch lyrics"),
+    "Pinned": ("push-pin", "Track card pin tab while the card is pinned"),
+    "AutoHide": ("push-pin-slash", "Track card pin tab while the card is set to Auto-hide"),
 }
 
 COMMAND_ARITY = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "T": 2, "A": 7, "Z": 0}

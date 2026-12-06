@@ -27,6 +27,8 @@ public sealed partial class MainPage : Page
 
     public VisualEffectsViewModel Effects => ViewModel.Effects;
 
+    public TrackCardViewModel TrackCard => ViewModel.TrackCard;
+
     public MainPage()
     {
         SignalRPlaybackClient client = new(ClientStartupOptions.ServerUrl);
@@ -193,6 +195,16 @@ public sealed partial class MainPage : Page
             ViewModel.Layout.IsKioskMode = false;
             e.Handled = true;
         }
+        else if (e.Key == VirtualKey.P && ViewModel.Layout.ShowSidebar)
+        {
+            ViewModel.TrackCard.TogglePin();
+            e.Handled = true;
+        }
+        else if (e.Key == VirtualKey.Escape && ViewModel.TrackCard.IsRevealed)
+        {
+            StandardTrackCardHost.DismissFromKeyboard();
+            e.Handled = true;
+        }
         else if ((int)e.Key == 219) // [ (OEM4): reduce compensation, lyrics render earlier
         {
             ViewModel.Timing.AdjustLatencyCompensation(-50);
@@ -243,9 +255,14 @@ public sealed partial class MainPage : Page
         return vm == MobileViewMode.SyncAndSettings ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    public double GetColumnSpacing(LayoutBreakpoint? breakpoint = null)
+    private static double GetColumnSpacing(LayoutBreakpoint breakpoint) =>
+        breakpoint == LayoutBreakpoint.Medium ? 16.0 : 24.0;
+
+    public Thickness GetStandardLyricsMargin(TrackCardMode mode, double sidePanelWidth, LayoutBreakpoint breakpoint)
     {
-        LayoutBreakpoint bp = breakpoint ?? ResponsiveLayoutManager.Instance.CurrentBreakpoint;
-        return bp == LayoutBreakpoint.Medium ? 16.0 : 24.0;
+        double left = mode == TrackCardMode.AutoHide
+            ? TrackCardHost.HANDLE_LANE_WIDTH
+            : sidePanelWidth + GetColumnSpacing(breakpoint);
+        return new Thickness(left, 0, 0, 0);
     }
 }

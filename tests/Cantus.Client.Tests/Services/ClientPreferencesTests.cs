@@ -40,6 +40,7 @@ public sealed class ClientPreferencesTests
         preferences.IsVisualizerEnabled.Should().BeTrue();
         preferences.IsVisualizerOnLyricTracks.Should().BeFalse();
         preferences.VisualizerStyle.Should().Be(VisualizerStyle.Auto);
+        preferences.TrackCardMode.Should().Be(TrackCardMode.Pinned);
         preferences.LatencyCompensationMs.Should().Be(DEFAULT_LATENCY_MS);
     }
 
@@ -109,6 +110,39 @@ public sealed class ClientPreferencesTests
 
         // Act / Assert
         new ClientPreferences(store).VisualizerStyle.Should().Be(VisualizerStyle.Auto);
+    }
+
+    [Theory]
+    [InlineData(TrackCardMode.Pinned, "Pinned")]
+    [InlineData(TrackCardMode.AutoHide, "AutoHide")]
+    public void TrackCardMode_RoundTrips_ByName(TrackCardMode mode, string storedName)
+    {
+        // Arrange
+        InMemorySettingsStore store = new();
+        ClientPreferences writer = new(store);
+
+        // Act
+        writer.TrackCardMode = mode;
+        ClientPreferences reader = new(store);
+
+        // Assert
+        reader.TrackCardMode.Should().Be(mode);
+        store.Values["cantus_track_card_mode"].Should().Be(storedName);
+    }
+
+    [Theory]
+    [InlineData("Docked")]
+    [InlineData("")]
+    [InlineData("99")]
+    [InlineData(NON_BOOLEAN_VALUE)]
+    public void TrackCardMode_UnknownValue_FallsBackToPinned(object stored)
+    {
+        // Arrange
+        InMemorySettingsStore store = new();
+        store.SetValue("cantus_track_card_mode", stored);
+
+        // Act / Assert
+        new ClientPreferences(store).TrackCardMode.Should().Be(TrackCardMode.Pinned);
     }
 
     [Theory]
