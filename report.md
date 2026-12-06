@@ -2,7 +2,7 @@
 
 - **Project**: `Cantus`
 - **Quality Gate**: **OK**
-- **Generated (UTC)**: `2026-12-06T01:39:08Z`
+- **Generated (UTC)**: `2026-12-06T01:44:06Z`
 - **Repository**: https://github.com/jav76/Cantus
 - **Public Dashboard**: https://jav76.github.io/Cantus/
 
@@ -24,7 +24,7 @@
 
 | Metric | Status | Actual | Threshold |
 | :--- | :--- | :--- | :--- |
-| `new_coverage` | OK | 72.3 | LT 50 |
+| `new_coverage` | OK | 72.2 | LT 50 |
 | `new_duplicated_lines_density` | OK | 0.02541 | GT 5 |
 | `new_software_quality_reliability_rating` | OK | 1 | GT 2 |
 | `new_software_quality_security_rating` | OK | 1 | GT 2 |

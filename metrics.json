@@ -1,6 +1,6 @@
 {
   "projectKey": "Cantus",
-  "generatedAt": "2026-12-06T01:39:08Z",
+  "generatedAt": "2026-12-06T01:44:06Z",
   "qualityGate": {
     "status": "OK",
     "conditions": [
@@ -9,7 +9,7 @@
         "metricKey": "new_coverage",
         "comparator": "LT",
         "errorThreshold": "50",
-        "actualValue": "72.3"
+        "actualValue": "72.2"
       },
       {
         "status": "OK",
