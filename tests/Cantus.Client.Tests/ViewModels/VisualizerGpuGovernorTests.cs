@@ -469,6 +469,79 @@ public sealed class VisualizerGpuGovernorTests : IDisposable
         highRateEvents[^1].Should().BeFalse();
     }
 
+    [Fact]
+    public void ReportFramePresented_VsyncWithStalledGpu_StepsDownWithoutBudgetInflation()
+    {
+        // Arrange
+        VisualizerQualityGovernor governor = new();
+        governor.Configure(
+            isBrowser: false,
+            isDisplay: false,
+            isHardwareAccelerated: true,
+            maxSampleCount: 4,
+            VisualizerQualityPreference.Auto,
+            VisualizerFrameRateCap.Vsync);
+        long nowMs = START_MS;
+
+        // Act: 50ms presented interval (~20 fps) with cheap 2ms CPU submit in Vsync mode.
+        for (int i = 0; i < 400 && !governor.ShouldFallbackToSoftware; i++)
+        {
+            governor.ReportFramePresented(2.0, 50.0, nowMs);
+            nowMs += 50;
+        }
+
+        // Assert
+        governor.Tier.Should().Be(VisualizerTier.Low);
+        governor.RenderIntervalMs.Should().BeGreaterThanOrEqualTo(VisualizerQualityGovernor.BROWSER_INTERVAL_MS);
+        governor.ShouldFallbackToSoftware.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task VisualizerViewModel_ReportCapabilitiesWithIdenticalValue_DoesNotResetSteppedDownQuality()
+    {
+        // Arrange
+        FakeAudioLevelSourceProvider provider = new(VuMeterSource.SystemAudio);
+        InMemorySettingsStore store = new();
+        ClientPreferences preferences = new(store);
+        AudioLevelFeed feed = new(preferences, provider);
+        VisualizerViewModel vm = new(feed, preferences) { IsEnabled = true };
+        vm.SetStage(isEligible: true, "track-1");
+        await feed.PendingStart!;
+        Array.Fill(provider.Created[^1].Bands, 0.7f);
+
+        VisualizerGpuCapabilities capabilities = new(
+            VisualizerBackendKind.SkiaOpenGL,
+            IsHardwareAccelerated: true,
+            MaxTextureSize: 4096,
+            MaxSampleCount: 4,
+            SupportsFloat16: true,
+            DeviceName: "Test GPU",
+            FallbackReason: string.Empty);
+        vm.ReportCapabilities(capabilities);
+
+        long nowMs = START_MS;
+        for (int i = 0; i < VisualizerQualityGovernor.WINDOW_FRAMES + 5; i++)
+        {
+            feed.Advance(nowMs, isPlaying: true);
+            vm.Update(nowMs);
+            vm.ReportFramePresented(SLOW_SUBMIT_MS, SMOOTH_60HZ_MS, nowMs);
+            nowMs += 16;
+        }
+
+        int reducedSamples = vm.Quality.SampleCount;
+        int reducedBloom = vm.Quality.BloomPasses;
+        reducedSamples.Should().Be(2);
+        reducedBloom.Should().Be(1);
+
+        // Act: re-reporting identical capabilities must be idempotent.
+        vm.ReportCapabilities(capabilities);
+
+        // Assert
+        vm.Quality.SampleCount.Should().Be(reducedSamples);
+        vm.Quality.BloomPasses.Should().Be(reducedBloom);
+        vm.Telemetry.SubmitMs.Should().BeGreaterThan(0);
+    }
+
     private static void FeedSubmit(VisualizerQualityGovernor governor, double submitMs, int frames, ref long nowMs)
     {
         for (int i = 0; i < frames; i++)

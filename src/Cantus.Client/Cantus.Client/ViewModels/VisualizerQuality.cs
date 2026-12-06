@@ -47,6 +47,7 @@ public readonly record struct VisualizerQuality(
     public const int DEFAULT_MAX_TEXTURE_SIZE = 4096;
 
     private const double DEFAULT_ASPECT = 16.0 / 9.0;
+    private const double ASPECT_EPSILON = 1e-6;
     private const int SOFTWARE_STEP = 4;
     private const int EVEN_STEP = 2;
     private const int MIN_SIZE = 16;
@@ -110,7 +111,7 @@ public readonly record struct VisualizerQuality(
         double physicalWidth = logicalWidth * effectiveDpi;
         double physicalHeight = logicalHeight * effectiveDpi;
 
-        if (Math.Abs(rawAspect - clampedAspect) > 1e-6)
+        if (Math.Abs(rawAspect - clampedAspect) > ASPECT_EPSILON)
         {
             double area = physicalWidth * physicalHeight;
             physicalHeight = Math.Sqrt(area / clampedAspect);

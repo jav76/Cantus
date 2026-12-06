@@ -404,6 +404,11 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     /// </summary>
     public void ReportCapabilities(VisualizerGpuCapabilities capabilities)
     {
+        if (_capabilities == capabilities)
+        {
+            return;
+        }
+
         _capabilities = capabilities;
         _softwareFallbackTriggered = false;
         ConfigureGovernor();

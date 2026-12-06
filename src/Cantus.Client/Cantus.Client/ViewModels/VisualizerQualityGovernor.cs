@@ -526,7 +526,7 @@ public sealed class VisualizerQualityGovernor
 
         if (_presentedCount > 0 && MeanPresentedMs > 0)
         {
-            return Math.Clamp(MeanPresentedMs, MIN_VSYNC_BUDGET_INTERVAL_MS, MAX_INTERVAL_MS);
+            return Math.Clamp(MeanPresentedMs, MIN_VSYNC_BUDGET_INTERVAL_MS, BASE_INTERVAL_MS);
         }
 
         return BASE_INTERVAL_MS;
@@ -670,7 +670,11 @@ public sealed class VisualizerQualityGovernor
 
         long baseInterval = ResolveConfiguredInterval(FrameRateCap, _isBrowser, isHardwareAccelerated: true);
         long nextInterval = targetRung <= GPU_RUNG_LOW_60 ? baseInterval : BROWSER_INTERVAL_MS;
-        double targetBudgetMs = nextInterval > 0 ? Math.Max(nextInterval, MinIntervalMs) : GetEffectiveBudgetIntervalMs();
+        double targetBudgetMs = nextInterval > 0
+            ? Math.Max(nextInterval, MinIntervalMs)
+            : (_presentedCount > 0 && MeanPresentedMs > 0
+                ? Math.Clamp(MeanPresentedMs, MIN_VSYNC_BUDGET_INTERVAL_MS, BASE_INTERVAL_MS)
+                : BASE_INTERVAL_MS);
 
         bool hasHeadroom = meanSubmit < HEADROOM_FRACTION * targetBudgetMs
             && (_presentedCount < WINDOW_FRAMES || meanPresented <= Math.Max(LATE_TICK_MS, targetBudgetMs * PRESENTED_HEADROOM_FACTOR));
