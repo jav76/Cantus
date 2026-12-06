@@ -17,6 +17,9 @@ public sealed class ClientPreferences : IClientPreferences
     public const bool DEFAULT_VISUALIZER_ENABLED = true;
     public const bool DEFAULT_VISUALIZER_ON_LYRIC_TRACKS = false;
     public const VisualizerStyle DEFAULT_VISUALIZER_STYLE = VisualizerStyle.Auto;
+    public const VisualizerRenderMode DEFAULT_VISUALIZER_RENDER_MODE = VisualizerRenderMode.Auto;
+    public const VisualizerQualityPreference DEFAULT_VISUALIZER_QUALITY = VisualizerQualityPreference.Auto;
+    public const VisualizerFrameRateCap DEFAULT_VISUALIZER_FRAME_RATE_CAP = VisualizerFrameRateCap.Auto;
     public const TrackCardMode DEFAULT_TRACK_CARD_MODE = TrackCardMode.Pinned;
 
     private const string KEY_THEME = "cantus_theme";
@@ -32,6 +35,9 @@ public sealed class ClientPreferences : IClientPreferences
     private const string KEY_VISUALIZER = "cantus_visualizer";
     private const string KEY_VISUALIZER_ON_LYRIC_TRACKS = "cantus_visualizer_lyric_tracks";
     private const string KEY_VISUALIZER_STYLE = "cantus_visualizer_style";
+    private const string KEY_GPU_MODE = "cantus_gpu_mode";
+    private const string KEY_VISUALIZER_QUALITY = "cantus_visualizer_quality";
+    private const string KEY_VISUALIZER_FPS = "cantus_visualizer_fps";
     private const string KEY_TRACK_CARD_MODE = "cantus_track_card_mode";
     private const bool DEFAULT_AUTOSCROLL_ENABLED = true;
     private const bool DEFAULT_KARAOKE_ENABLED = true;
@@ -121,12 +127,26 @@ public sealed class ClientPreferences : IClientPreferences
     /// <summary>Stored by enum name, so reordering <see cref="Models.VisualizerStyle"/> keeps saved choices.</summary>
     public VisualizerStyle VisualizerStyle
     {
-        get => _store.GetValue(KEY_VISUALIZER_STYLE) is string s
-            && Enum.TryParse(s, out VisualizerStyle style)
-            && Enum.IsDefined(style)
-                ? style
-                : DEFAULT_VISUALIZER_STYLE;
+        get => ReadEnum(KEY_VISUALIZER_STYLE, DEFAULT_VISUALIZER_STYLE);
         set => _store.SetValue(KEY_VISUALIZER_STYLE, value.ToString());
+    }
+
+    public VisualizerRenderMode VisualizerRenderMode
+    {
+        get => ReadEnum(KEY_GPU_MODE, DEFAULT_VISUALIZER_RENDER_MODE);
+        set => _store.SetValue(KEY_GPU_MODE, value.ToString());
+    }
+
+    public VisualizerQualityPreference VisualizerQuality
+    {
+        get => ReadEnum(KEY_VISUALIZER_QUALITY, DEFAULT_VISUALIZER_QUALITY);
+        set => _store.SetValue(KEY_VISUALIZER_QUALITY, value.ToString());
+    }
+
+    public VisualizerFrameRateCap VisualizerFrameRateCap
+    {
+        get => ReadEnum(KEY_VISUALIZER_FPS, DEFAULT_VISUALIZER_FRAME_RATE_CAP);
+        set => _store.SetValue(KEY_VISUALIZER_FPS, value.ToString());
     }
 
     /// <summary>Stored by enum name, so reordering <see cref="Models.TrackCardMode"/> keeps saved choices.</summary>
@@ -162,6 +182,15 @@ public sealed class ClientPreferences : IClientPreferences
 
     public static int ClampLatency(int value) =>
         Math.Clamp(value, MIN_LATENCY_COMPENSATION_MS, MAX_LATENCY_COMPENSATION_MS);
+
+    private TEnum ReadEnum<TEnum>(string key, TEnum fallback) where TEnum : struct, Enum
+    {
+        return _store.GetValue(key) is string s
+            && Enum.TryParse(s, ignoreCase: true, out TEnum parsed)
+            && Enum.IsDefined(parsed)
+                ? parsed
+                : fallback;
+    }
 
     private bool? ReadBool(string key)
     {

@@ -92,6 +92,8 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     private readonly VuMeterViewModel _vuMeter;
     private readonly VisualizerViewModel _visualizer;
     private const int THEME_TOAST_DURATION_MS = 2000;
+    public const int HIGH_RATE_TICK_INTERVAL_MS = 16;
+    public const int LOW_RATE_TICK_INTERVAL_MS = 250;
     private readonly DispatcherTimer _themeToastTimer;
     private string _themeToastText = string.Empty;
     private bool _isThemeToastVisible;
@@ -100,6 +102,16 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
     private bool _isVisualizerOnLyricTracks;
     private bool _wasLyricsShown;
     private bool _isLyricsReplaced;
+    private bool _needsHighRateTicks;
+    private bool _usesExternalRenderLoop;
+    private bool _isHostVisible = true;
+    private bool _hasRenderLoopMode;
+
+    /// <summary>True when playback or the visualizer requires high-rate (60 Hz / vsync) ticks.</summary>
+    public bool NeedsHighRateTicks => _needsHighRateTicks;
+
+    /// <summary>Raised when <see cref="NeedsHighRateTicks"/> changes.</summary>
+    public event EventHandler<bool>? NeedsHighRateTicksChanged;
 
     public ObservableCollection<LyricLineViewModel> LyricLines { get; } = new();
     public PlaybackTransport Transport => _transport;
@@ -359,6 +371,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         _visualizer.SetStage(IsVisualizerView, _transport.PlaybackState?.CurrentTrack?.Id);
         RefreshLyricsShown();
         NotifyVisualizerProperties();
+        RefreshNeedsHighRateTicks();
     }
 
     /// <summary>
@@ -520,6 +533,15 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
 
     private void OnVisualizerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(VisualizerViewModel.GpuSummary)
+            or nameof(VisualizerViewModel.FrameMetricsSummary)
+            or nameof(VisualizerViewModel.RenderResolutionSummary)
+            or nameof(VisualizerViewModel.Telemetry)
+            or nameof(VisualizerViewModel.Capabilities))
+        {
+            return;
+        }
+
         if (e.PropertyName == nameof(VisualizerViewModel.IsRenderingSupported))
         {
             UpdateVisualizerStage();
@@ -527,6 +549,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         }
 
         NotifyVisualizerProperties();
+        RefreshNeedsHighRateTicks();
     }
 
     private void NotifyVisualizerProperties()
@@ -861,7 +884,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
 
         _ticker = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(16)
+            Interval = TimeSpan.FromMilliseconds(HIGH_RATE_TICK_INTERVAL_MS)
         };
         _ticker.Tick += OnTick;
         _ticker.Start();
@@ -872,6 +895,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         };
         _themeToastTimer.Tick += (s, e) => HideThemeToast();
         UpdateVisualizerStage();
+        RefreshNeedsHighRateTicks();
     }
 
     private void RunOnUIThread(Action action)
@@ -1072,6 +1096,7 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             _themeManager.UpdateTrackMetadata(null, null, null);
             NotifyEmptyStateText();
             _lyricsPicker.NotifyTrackChanged();
+            RefreshNeedsHighRateTicks();
             return;
         }
 
@@ -1094,6 +1119,8 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             _interpolatedProgressMs = targetMs;
             _lastTickTimestampMs = localNow;
         }
+
+        RefreshNeedsHighRateTicks();
     }
 
     // Mirrors EvaluateInstrumentalBreak's definition of a break-length gap: a
@@ -1381,17 +1408,34 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         _pairing.ApplyDiagnostics(diag);
     }
 
-    private void OnTick(object? sender, object e)
+    /// <summary>
+    /// Advances playback, VU meter, and visualizer state using an external render loop clock
+    /// (such as <c>CompositionTarget.Rendering</c>).
+    /// </summary>
+    public void OnRenderFrame(long nowMs) => AdvancePlayback(nowMs);
+
+    /// <summary>
+    /// Switches the internal fallback timer between external vsync driving, low-rate hidden
+    /// polling (250 ms), and paused/idle suspension.
+    /// </summary>
+    public void SetRenderLoopMode(bool usesExternalRenderLoop, bool isVisible = true)
     {
-        AdvancePlayback();
+        _hasRenderLoopMode = true;
+        _usesExternalRenderLoop = usesExternalRenderLoop;
+        _isHostVisible = isVisible;
+        UpdateTickerState();
     }
+
+    private void OnTick(object? sender, object e) => AdvancePlayback();
 
     /// <summary>
     /// One frame of the display clock: advances the interpolated position and
     /// derives the progress bar, active line, karaoke underline, and
     /// instrumental-break countdown from it.
     /// </summary>
-    internal void AdvancePlayback()
+    internal void AdvancePlayback() => AdvancePlayback(Environment.TickCount64);
+
+    private void AdvancePlayback(long nowMs)
     {
         PlaybackStatePayload? state = _transport.PlaybackState;
         if (state?.CurrentTrack is null)
@@ -1400,9 +1444,9 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
             ProgressText = "00:00";
             TotalDurationText = "00:00";
             IsInstrumentalBreak = false;
-            long idleNow = Environment.TickCount64;
-            _vuMeter.Update(idleNow, isPlaying: false);
-            _visualizer.Update(idleNow);
+            _vuMeter.Update(nowMs, isPlaying: false);
+            _visualizer.Update(nowMs);
+            RefreshNeedsHighRateTicks();
             return;
         }
 
@@ -1419,11 +1463,55 @@ public sealed class LyricsViewModel : INotifyPropertyChanged
         ProgressFraction = (double)currentWithOffset / durationMs;
         ProgressText = FormatTime(currentWithOffset);
         TotalDurationText = FormatTime(durationMs);
-        long now = Environment.TickCount64;
-        _vuMeter.Update(now, state.IsPlaying);
-        _visualizer.Update(now);
+        _vuMeter.Update(nowMs, state.IsPlaying);
+        _visualizer.Update(nowMs);
 
         UpdateActiveLyricLine(currentWithOffset);
+        RefreshNeedsHighRateTicks();
+    }
+
+    private void RefreshNeedsHighRateTicks()
+    {
+        bool hasTrack = _transport.PlaybackState?.CurrentTrack is not null;
+        bool needsHighRate = (hasTrack && _transport.IsPlaying) || _visualizer.NeedsFrameTicks;
+        if (_needsHighRateTicks == needsHighRate)
+        {
+            return;
+        }
+
+        _needsHighRateTicks = needsHighRate;
+        OnPropertyChanged(nameof(NeedsHighRateTicks));
+        NeedsHighRateTicksChanged?.Invoke(this, needsHighRate);
+        if (_hasRenderLoopMode)
+        {
+            UpdateTickerState();
+        }
+    }
+
+    private void UpdateTickerState()
+    {
+        if (_usesExternalRenderLoop && _isHostVisible)
+        {
+            _ticker.Stop();
+            return;
+        }
+
+        if (!_isHostVisible)
+        {
+            _ticker.Interval = TimeSpan.FromMilliseconds(LOW_RATE_TICK_INTERVAL_MS);
+            _ticker.Start();
+            return;
+        }
+
+        if (_needsHighRateTicks)
+        {
+            _ticker.Interval = TimeSpan.FromMilliseconds(HIGH_RATE_TICK_INTERVAL_MS);
+            _ticker.Start();
+        }
+        else
+        {
+            _ticker.Stop();
+        }
     }
 
     private void UpdateInterpolatedProgress(PlaybackStatePayload state, long localNow)
