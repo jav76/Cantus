@@ -20,14 +20,14 @@ namespace Cantus.Server.Tests.Endpoints;
 /// <c>POST /api/auth/local</c>: off by default, optionally gated by a join code, rate limited
 /// per client address and capped. A created Session is a credential like a Spotify one.
 /// </summary>
-public sealed class LocalSessionEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class LocalSessionEndpointTests : IClassFixture<CantusWebApplicationFactory>
 {
     private const string LOCAL_PATH = "/api/auth/local";
     private const string JOIN_CODE = "correct-horse";
 
     private readonly WebApplicationFactory<Program> _factory;
 
-    public LocalSessionEndpointTests(WebApplicationFactory<Program> factory)
+    public LocalSessionEndpointTests(CantusWebApplicationFactory factory)
     {
         _factory = factory;
     }

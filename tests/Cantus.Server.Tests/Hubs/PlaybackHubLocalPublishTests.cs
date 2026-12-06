@@ -22,7 +22,7 @@ namespace Cantus.Server.Tests.Hubs;
 /// connection may publish, and the server's echo reaches the owner and their Displays the same
 /// way polled Spotify playback does, without the Session id for Displays.
 /// </summary>
-public sealed class PlaybackHubLocalPublishTests : IClassFixture<WebApplicationFactory<Program>>, IAsyncLifetime
+public sealed class PlaybackHubLocalPublishTests : IClassFixture<CantusWebApplicationFactory>, IAsyncLifetime
 {
     private const string PUBLISH = nameof(PlaybackHub.PublishLocalPlayback);
     private const int PUBLISHER_GRACE_SECONDS = 20;
@@ -30,7 +30,7 @@ public sealed class PlaybackHubLocalPublishTests : IClassFixture<WebApplicationF
     private readonly WebApplicationFactory<Program> _factory;
     private readonly DisplayTestHost _host;
 
-    public PlaybackHubLocalPublishTests(WebApplicationFactory<Program> factory)
+    public PlaybackHubLocalPublishTests(CantusWebApplicationFactory factory)
     {
         _factory = factory;
         _host = new DisplayTestHost(

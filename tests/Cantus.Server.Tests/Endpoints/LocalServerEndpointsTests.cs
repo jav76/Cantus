@@ -2,6 +2,7 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Cantus.Server.Endpoints;
+using Cantus.Server.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -11,13 +12,13 @@ using Xunit;
 
 namespace Cantus.Server.Tests.Endpoints;
 
-public sealed class LocalServerEndpointsTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class LocalServerEndpointsTests : IClassFixture<CantusWebApplicationFactory>
 {
     private const string CONTROL_TOKEN = "0123456789ABCDEF0123456789ABCDEF";
 
     private readonly WebApplicationFactory<Program> _factory;
 
-    public LocalServerEndpointsTests(WebApplicationFactory<Program> factory)
+    public LocalServerEndpointsTests(CantusWebApplicationFactory factory)
     {
         _factory = factory;
     }

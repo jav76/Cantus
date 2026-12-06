@@ -7,6 +7,7 @@ using Xunit;
 
 namespace Cantus.Client.Tests.Services;
 
+[Collection(StaticClientStateCollection.NAME)]
 public sealed class ClientLoggingManagerTests : IDisposable
 {
     public ClientLoggingManagerTests()

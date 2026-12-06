@@ -7,6 +7,7 @@ using Cantus.Infrastructure.Lyrics;
 using Cantus.Server.Hubs;
 using Cantus.Server.Models;
 using Cantus.Server.Services;
+using Cantus.Server.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
@@ -17,7 +18,7 @@ using Xunit;
 
 namespace Cantus.Server.Tests.Endpoints;
 
-public sealed class LyricsOverrideEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class LyricsOverrideEndpointTests : IClassFixture<CantusWebApplicationFactory>
 {
     private const string OWNER_SESSION_ID = "sess-owner";
     private const string OTHER_SESSION_ID = "sess-other";
@@ -56,7 +57,7 @@ public sealed class LyricsOverrideEndpointTests : IClassFixture<WebApplicationFa
     private readonly Mock<IPlaybackClient> _otherDisplays = new();
     private readonly Mock<IPlaybackClient> _elsewhereDisplays = new();
 
-    public LyricsOverrideEndpointTests(WebApplicationFactory<Program> factory)
+    public LyricsOverrideEndpointTests(CantusWebApplicationFactory factory)
     {
         _lrclib.SetupGet(p => p.ProviderName).Returns("LRCLIB");
         _netease.SetupGet(p => p.ProviderName).Returns("NetEase");

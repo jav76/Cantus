@@ -16,7 +16,7 @@ namespace Cantus.Server.Tests.Endpoints;
 /// Owners list, rename and revoke their Displays. Revoking closes the Display's live hub
 /// connections and leaves the owner's Session and its connections alone.
 /// </summary>
-public sealed class DisplayManagementEndpointTests : IClassFixture<WebApplicationFactory<Program>>, IAsyncLifetime
+public sealed class DisplayManagementEndpointTests : IClassFixture<CantusWebApplicationFactory>, IAsyncLifetime
 {
     private const string LIST = "GET /api/displays";
     private const string RENAME = "PATCH /api/displays/{displayId}";
@@ -25,7 +25,7 @@ public sealed class DisplayManagementEndpointTests : IClassFixture<WebApplicatio
 
     private readonly DisplayTestHost _host;
 
-    public DisplayManagementEndpointTests(WebApplicationFactory<Program> factory)
+    public DisplayManagementEndpointTests(CantusWebApplicationFactory factory)
     {
         _host = new DisplayTestHost(factory);
     }

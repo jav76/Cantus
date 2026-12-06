@@ -17,7 +17,7 @@ namespace Cantus.Server.Tests.Endpoints;
 /// Request credentials resolve a session by its exact session id only. These tests use
 /// the real auth service so they cover both the database and the in-memory cache.
 /// </summary>
-public sealed class AuthCredentialLookupTests : IClassFixture<WebApplicationFactory<Program>>, IDisposable
+public sealed class AuthCredentialLookupTests : IClassFixture<CantusWebApplicationFactory>, IDisposable
 {
     private const string SESSION_COOKIE = "cantus_session_id";
 
@@ -27,7 +27,7 @@ public sealed class AuthCredentialLookupTests : IClassFixture<WebApplicationFact
     private readonly Mock<ILyricsCacheRepository> _mockCacheRepo = new();
     private readonly WebApplicationFactory<Program> _factory;
 
-    public AuthCredentialLookupTests(WebApplicationFactory<Program> factory)
+    public AuthCredentialLookupTests(CantusWebApplicationFactory factory)
     {
         _factory = factory.WithWebHostBuilder(builder =>
         {

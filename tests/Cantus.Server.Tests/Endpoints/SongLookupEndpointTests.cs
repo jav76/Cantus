@@ -9,6 +9,7 @@ using Cantus.Core.Search;
 using Cantus.Infrastructure.Lyrics.Lookup;
 using Cantus.Server.BackgroundServices;
 using Cantus.Server.Services;
+using Cantus.Server.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -18,7 +19,7 @@ using Xunit;
 
 namespace Cantus.Server.Tests.Endpoints;
 
-public sealed class SongLookupEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class SongLookupEndpointTests : IClassFixture<CantusWebApplicationFactory>
 {
     private const string SEARCH_PATH = "/api/lookup/search";
     private const string PLAY_PATH = "/api/lookup/play";
@@ -40,7 +41,7 @@ public sealed class SongLookupEndpointTests : IClassFixture<WebApplicationFactor
     private readonly Mock<ISongPlaybackService> _playbackService = new();
     private readonly Mock<ISpotifyPlayerClient> _playerClient = new();
 
-    public SongLookupEndpointTests(WebApplicationFactory<Program> factory)
+    public SongLookupEndpointTests(CantusWebApplicationFactory factory)
     {
         _baseFactory = factory;
 

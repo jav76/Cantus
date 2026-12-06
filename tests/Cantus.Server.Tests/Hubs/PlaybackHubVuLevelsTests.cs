@@ -18,7 +18,7 @@ namespace Cantus.Server.Tests.Hubs;
 /// learns when someone listens, and its frames reach the owner's other listeners, Displays
 /// included, but never the publisher itself or a connection that is not listening.
 /// </summary>
-public sealed class PlaybackHubVuLevelsTests : IClassFixture<WebApplicationFactory<Program>>, IAsyncLifetime
+public sealed class PlaybackHubVuLevelsTests : IClassFixture<CantusWebApplicationFactory>, IAsyncLifetime
 {
     private const string LISTEN = nameof(PlaybackHub.SetVuMeterListening);
     private const string PUBLISH = nameof(PlaybackHub.PublishVuLevels);
@@ -28,7 +28,7 @@ public sealed class PlaybackHubVuLevelsTests : IClassFixture<WebApplicationFacto
 
     private readonly DisplayTestHost _host;
 
-    public PlaybackHubVuLevelsTests(WebApplicationFactory<Program> factory)
+    public PlaybackHubVuLevelsTests(CantusWebApplicationFactory factory)
     {
         _host = new DisplayTestHost(
             factory,
