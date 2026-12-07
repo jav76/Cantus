@@ -23,9 +23,6 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
     private const float BLOOM_THRESHOLD = 0.25f;
     private const float BLOOM_KNEE = 0.15f;
     private const float BASE_MIN_PHYSICAL_PX = 1.25f;
-    private const float RADIANS_TO_DEGREES = 180f / MathF.PI;
-    private const float FULL_TURN_DEGREES = 360f;
-    private const float TANGENT_DIVISOR = 6f;
     private const float SRGB_LINEAR_THRESHOLD = 0.04045f;
     private const float SRGB_LINEAR_SCALE = 12.92f;
     private const float SRGB_GAMMA_OFFSET = 0.055f;
@@ -41,35 +38,23 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
     private const int MIN_SURFACE_SIZE = 16;
     private const int PROBE_SURFACE_SIZE = 4;
     private const int MAX_CONSECUTIVE_GPU_FAILURES = 2;
-    private const int RECT_VERTEX_COUNT = 4;
-    private const int RECT_INDEX_COUNT = 6;
-    private const int MAX_BATCH_VERTICES = VisualizerDrawList.MAX_PRIMITIVES * RECT_VERTEX_COUNT;
-    private const int MAX_BATCH_INDICES = VisualizerDrawList.MAX_PRIMITIVES * RECT_INDEX_COUNT;
 
     private static readonly ILogger<SkiaGpuVisualizerBackend> _logger =
         ClientLoggingManager.CreateLogger<SkiaGpuVisualizerBackend>();
-    private static readonly float[] SWEEP_POSITIONS = [0f, 0.25f, 0.5f, 0.75f, 1f];
     private static readonly SKSamplingOptions LINEAR_SAMPLING = new(SKFilterMode.Linear, SKMipmapMode.None);
     private static readonly SKSamplingOptions NEAREST_SAMPLING = new(SKFilterMode.Nearest, SKMipmapMode.None);
     private static readonly SKColorSpace LINEAR_COLOR_SPACE = SKColorSpace.CreateSrgbLinear();
 
     private readonly VisualizerShaders _shaders = VisualizerShaders.Instance;
+    private readonly SkiaPrimitiveDrawer _primitiveDrawer = new();
     private readonly SKPaint _shaderFillPaint = new() { BlendMode = SKBlendMode.Src };
     private readonly SKPaint _feedbackPaint = new();
-    private readonly SKPaint _shapePaint = new() { IsAntialias = true, BlendMode = SKBlendMode.Plus };
-    private readonly SKPaint _batchPaint = new() { Color = SKColors.White, BlendMode = SKBlendMode.Plus };
     private readonly SKPaint _copyPaint = new() { BlendMode = SKBlendMode.Src };
     private readonly SKPaint _maskPaint = new() { BlendMode = SKBlendMode.DstIn };
     private readonly SKPaint _bloomBlurPaint = new();
     private readonly SKPaint _bloomAddPaint = new() { BlendMode = SKBlendMode.Plus };
-    private readonly SKPath _path = new();
     private readonly float[] _invMatrixColMajor = new float[MATRIX_FLOAT_COUNT];
     private readonly float[] _fadeMatrix = new float[COLOR_MATRIX_SIZE];
-    private readonly SKColor[] _pairColors = new SKColor[2];
-    private readonly SKColor[] _sweepColors = new SKColor[5];
-    private readonly SKPoint[] _batchVertices = new SKPoint[MAX_BATCH_VERTICES];
-    private readonly SKColor[] _batchColors = new SKColor[MAX_BATCH_VERTICES];
-    private readonly ushort[] _batchIndices = new ushort[MAX_BATCH_INDICES];
 
     private readonly SKRuntimeEffectUniforms? _feedbackUniforms;
     private readonly SKRuntimeEffectChildren? _feedbackChildren;
@@ -79,7 +64,6 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
     private readonly SKRuntimeEffectChildren? _kawaseUpChildren;
     private readonly SKRuntimeEffectUniforms? _compositeUniforms;
     private readonly SKRuntimeEffectChildren? _compositeChildren;
-    private readonly SKRuntimeEffectUniforms? _radialUniforms;
 
     private readonly object _capabilityLock = new();
     private VisualizerGpuCapabilities _reportedCapabilities = VisualizerGpuCapabilities.Unknown;
@@ -93,10 +77,6 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
     private SKSurface? _bloomQuarter;
     private SKImage? _cpuEdgeMask;
     private SKImage? _presentImage;
-    private SKShader? _cachedSweepShader;
-    private uint _cachedRampLow;
-    private uint _cachedRampMid;
-    private uint _cachedRampHot;
 
     private nint _contextHandle;
     private bool _contextSupportsF16;
@@ -115,7 +95,6 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
     private bool _gpuAllocationFailed;
     private bool _isASource;
     private bool _needsClearAfterAllocate;
-    private int _previousBatchIndexCount;
     private bool _disposed;
 
     public SkiaGpuVisualizerBackend()
@@ -142,11 +121,6 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
         {
             _compositeUniforms = new SKRuntimeEffectUniforms(compositeEdge);
             _compositeChildren = new SKRuntimeEffectChildren(compositeEdge);
-        }
-
-        if (_shaders.RadialGlow is SKRuntimeEffect radialGlow)
-        {
-            _radialUniforms = new SKRuntimeEffectUniforms(radialGlow);
         }
     }
 
@@ -215,7 +189,15 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
         float minStroke = (BASE_MIN_PHYSICAL_PX * (float)quality.DpiScale) / Math.Max(1f, unit);
 
         DrawFeedback(source, target.Canvas, drawList.Feedback, unit, centreX, centreY);
-        DrawPrimitives(target.Canvas, drawList, unit, centreX, centreY, minStroke, isTrail: true);
+        _primitiveDrawer.DrawPrimitives(
+            target.Canvas,
+            drawList,
+            unit,
+            centreX,
+            centreY,
+            minStroke,
+            isTrail: true,
+            _isSurfaceLinearF16);
 
         using SKImage trailImage = target.Snapshot();
         using SKImage? bloomImage = quality.HasBloom && drawList.BloomStrength > 0f
@@ -225,7 +207,15 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
         // Source is no longer needed for this frame's feedback, so reuse it for the combined full-res scene.
         SKCanvas sceneCanvas = source.Canvas;
         sceneCanvas.DrawImage(trailImage, 0, 0, _copyPaint);
-        DrawPrimitives(sceneCanvas, drawList, unit, centreX, centreY, minStroke, isTrail: false);
+        _primitiveDrawer.DrawPrimitives(
+            sceneCanvas,
+            drawList,
+            unit,
+            centreX,
+            centreY,
+            minStroke,
+            isTrail: false,
+            _isSurfaceLinearF16);
 
         using SKImage sceneImage = source.Snapshot();
         CompositeFinal(sceneImage, bloomImage, drawList.BloomStrength);
@@ -267,8 +257,7 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
 
         _disposed = true;
         DisposeSurfaces();
-        _cachedSweepShader?.Dispose();
-        _cachedSweepShader = null;
+        _primitiveDrawer.Dispose();
         _feedbackUniforms?.Dispose();
         _feedbackChildren?.Dispose();
         _kawaseDownUniforms?.Dispose();
@@ -277,16 +266,12 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
         _kawaseUpChildren?.Dispose();
         _compositeUniforms?.Dispose();
         _compositeChildren?.Dispose();
-        _radialUniforms?.Dispose();
         _shaderFillPaint.Dispose();
         _feedbackPaint.Dispose();
-        _shapePaint.Dispose();
-        _batchPaint.Dispose();
         _copyPaint.Dispose();
         _maskPaint.Dispose();
         _bloomBlurPaint.Dispose();
         _bloomAddPaint.Dispose();
-        _path.Dispose();
     }
 
     private void ClearSurfaces()
@@ -389,8 +374,7 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
     private void OnContextChanged(GRRecordingContext gr)
     {
         DisposeSurfaces();
-        _cachedSweepShader?.Dispose();
-        _cachedSweepShader = null;
+        _primitiveDrawer.InvalidateSweepCache();
         _contextHandle = gr.Handle;
         _isGpuSurface = false;
         _gpuAllocationFailed = false;
@@ -831,324 +815,6 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
             presentCanvas.DrawImage(_cpuEdgeMask, 0f, 0f, _maskPaint);
         }
     }
-
-    private void DrawPrimitives(
-        SKCanvas canvas,
-        VisualizerDrawList list,
-        float unit,
-        float centreX,
-        float centreY,
-        float minStroke,
-        bool isTrail)
-    {
-        canvas.Save();
-        canvas.Translate(centreX, centreY);
-        canvas.Scale(unit);
-
-        int rectCount = 0;
-        ReadOnlySpan<VisualizerPrimitive> items = list.Items;
-        VisualizerLayer skipped = isTrail ? VisualizerLayer.Front : VisualizerLayer.Trail;
-
-        for (int i = 0; i < items.Length; i++)
-        {
-            ref readonly VisualizerPrimitive primitive = ref items[i];
-            if (primitive.Layer == skipped)
-            {
-                continue;
-            }
-
-            float gain = isTrail && primitive.Layer == VisualizerLayer.Glow ? list.TrailGain : 1f;
-            if (primitive.Shape == VisualizerShape.Rect
-                && (primitive.Fill == VisualizerFill.Solid || primitive.Fill == VisualizerFill.VerticalPair))
-            {
-                if (TryAppendBatchRect(in primitive, gain, ref rectCount))
-                {
-                    continue;
-                }
-            }
-
-            FlushRectBatch(canvas, ref rectCount);
-            DrawSinglePrimitive(canvas, list, in primitive, gain, minStroke);
-        }
-
-        FlushRectBatch(canvas, ref rectCount);
-        canvas.Restore();
-    }
-
-    private bool TryAppendBatchRect(in VisualizerPrimitive primitive, float gain, ref int rectCount)
-    {
-        if (rectCount >= VisualizerDrawList.MAX_PRIMITIVES)
-        {
-            return false;
-        }
-
-        SKColor colorA = ToColor(primitive.ColorA, gain);
-        SKColor colorB = primitive.Fill == VisualizerFill.VerticalPair
-            ? ToColor(primitive.ColorB, gain)
-            : colorA;
-        if (colorA.Alpha == 0 && colorB.Alpha == 0)
-        {
-            return true;
-        }
-
-        int v = rectCount * RECT_VERTEX_COUNT;
-        int idx = rectCount * RECT_INDEX_COUNT;
-        _batchVertices[v] = new SKPoint(primitive.X0, primitive.Y0);
-        _batchVertices[v + 1] = new SKPoint(primitive.X1, primitive.Y0);
-        _batchVertices[v + 2] = new SKPoint(primitive.X1, primitive.Y1);
-        _batchVertices[v + 3] = new SKPoint(primitive.X0, primitive.Y1);
-
-        _batchColors[v] = colorA;
-        _batchColors[v + 1] = colorA;
-        _batchColors[v + 2] = colorB;
-        _batchColors[v + 3] = colorB;
-
-        _batchIndices[idx] = (ushort)v;
-        _batchIndices[idx + 1] = (ushort)(v + 1);
-        _batchIndices[idx + 2] = (ushort)(v + 2);
-        _batchIndices[idx + 3] = (ushort)v;
-        _batchIndices[idx + 4] = (ushort)(v + 2);
-        _batchIndices[idx + 5] = (ushort)(v + 3);
-
-        rectCount++;
-        return true;
-    }
-
-    private void FlushRectBatch(SKCanvas canvas, ref int rectCount)
-    {
-        if (rectCount == 0)
-        {
-            return;
-        }
-
-        int indexCount = rectCount * RECT_INDEX_COUNT;
-        for (int i = indexCount; i < _previousBatchIndexCount; i++)
-        {
-            _batchIndices[i] = 0;
-        }
-
-        _previousBatchIndexCount = indexCount;
-        canvas.DrawVertices(
-            SKVertexMode.Triangles,
-            _batchVertices,
-            null,
-            _batchColors,
-            SKBlendMode.Modulate,
-            _batchIndices,
-            _batchPaint);
-        rectCount = 0;
-    }
-
-    private void DrawSinglePrimitive(
-        SKCanvas canvas,
-        VisualizerDrawList list,
-        in VisualizerPrimitive primitive,
-        float gain,
-        float minStroke)
-    {
-        SKColor color = ToColor(primitive.ColorA, gain);
-        if (color.Alpha == 0 && primitive.Fill != VisualizerFill.VerticalPair)
-        {
-            return;
-        }
-
-        _shapePaint.Shader = null;
-        _shapePaint.Color = color;
-        _shapePaint.Style = SKPaintStyle.Fill;
-        _shapePaint.StrokeCap = SKStrokeCap.Butt;
-        _shapePaint.StrokeWidth = MathF.Max(primitive.Size, minStroke);
-        SKShader? transientShader = null;
-
-        switch (primitive.Shape)
-        {
-            case VisualizerShape.Rect:
-                if (primitive.Fill == VisualizerFill.VerticalPair)
-                {
-                    _pairColors[0] = color;
-                    _pairColors[1] = ToColor(primitive.ColorB, gain);
-                    transientShader = SKShader.CreateLinearGradient(
-                        new SKPoint(0f, primitive.Y0),
-                        new SKPoint(0f, primitive.Y1),
-                        _pairColors,
-                        SKShaderTileMode.Clamp);
-                }
-
-                UseShader(transientShader, byte.MaxValue);
-                canvas.DrawRect(new SKRect(primitive.X0, primitive.Y0, primitive.X1, primitive.Y1), _shapePaint);
-                break;
-
-            case VisualizerShape.Circle:
-                if (primitive.Fill == VisualizerFill.RadialFade)
-                {
-                    if (_shaders.RadialGlow is SKRuntimeEffect radialEffect && _radialUniforms is not null)
-                    {
-                        _radialUniforms["uCenter"] = new SKPoint(primitive.X0, primitive.Y0);
-                        _radialUniforms["uRadius"] = primitive.X1;
-                        _radialUniforms["uColor"] = ToPremulColorF(primitive.ColorA, gain, _isSurfaceLinearF16);
-                        transientShader = radialEffect.ToShader(_radialUniforms);
-                    }
-                    else
-                    {
-                        _pairColors[0] = color;
-                        _pairColors[1] = color.WithAlpha(0);
-                        transientShader = SKShader.CreateRadialGradient(
-                            new SKPoint(primitive.X0, primitive.Y0),
-                            primitive.X1,
-                            _pairColors,
-                            SKShaderTileMode.Clamp);
-                    }
-                }
-
-                UseShader(transientShader, byte.MaxValue);
-                canvas.DrawCircle(primitive.X0, primitive.Y0, primitive.X1, _shapePaint);
-                break;
-
-            case VisualizerShape.Ring:
-                _shapePaint.Style = SKPaintStyle.Stroke;
-                canvas.DrawCircle(primitive.X0, primitive.Y0, primitive.X1, _shapePaint);
-                break;
-
-            case VisualizerShape.Arc:
-                _shapePaint.Style = SKPaintStyle.Stroke;
-                BuildArcs(in primitive);
-                canvas.DrawPath(_path, _shapePaint);
-                break;
-
-            case VisualizerShape.Path:
-                if (primitive.PointCount < 2)
-                {
-                    break;
-                }
-
-                _shapePaint.Style = SKPaintStyle.Stroke;
-                _shapePaint.StrokeJoin = SKStrokeJoin.Round;
-                BuildSmoothPath(list, primitive.PointStart, primitive.PointCount, primitive.IsClosed);
-                if (primitive.Fill == VisualizerFill.SweepRamp)
-                {
-                    SKShader sweepShader = GetOrCreateSweepShader(list.RampLow, list.RampMid, list.RampHot);
-                    UseShader(sweepShader, color.Alpha);
-                }
-
-                canvas.DrawPath(_path, _shapePaint);
-                break;
-
-            default:
-                throw new ArgumentOutOfRangeException(nameof(primitive), primitive.Shape, "Unknown visualizer shape.");
-        }
-
-        _shapePaint.Shader = null;
-        transientShader?.Dispose();
-    }
-
-    private SKShader GetOrCreateSweepShader(uint rampLow, uint rampMid, uint rampHot)
-    {
-        if (_cachedSweepShader is not null
-            && _cachedRampLow == rampLow
-            && _cachedRampMid == rampMid
-            && _cachedRampHot == rampHot)
-        {
-            return _cachedSweepShader;
-        }
-
-        _cachedSweepShader?.Dispose();
-        SKColor mid = ToColor(rampMid, 1f);
-        _sweepColors[0] = mid;
-        _sweepColors[1] = ToColor(rampLow, 1f);
-        _sweepColors[2] = mid;
-        _sweepColors[3] = ToColor(rampHot, 1f);
-        _sweepColors[4] = mid;
-        _cachedSweepShader = SKShader.CreateSweepGradient(new SKPoint(0f, 0f), _sweepColors, SWEEP_POSITIONS);
-        _cachedRampLow = rampLow;
-        _cachedRampMid = rampMid;
-        _cachedRampHot = rampHot;
-        return _cachedSweepShader;
-    }
-
-    private void UseShader(SKShader? shader, byte alpha)
-    {
-        if (shader is null)
-        {
-            return;
-        }
-
-        _shapePaint.Shader = shader;
-        _shapePaint.Color = SKColors.White.WithAlpha(alpha);
-    }
-
-    private void BuildArcs(in VisualizerPrimitive primitive)
-    {
-        _path.Rewind();
-        SKRect oval = new(
-            primitive.X0 - primitive.X1,
-            primitive.Y0 - primitive.X1,
-            primitive.X0 + primitive.X1,
-            primitive.Y0 + primitive.X1);
-        float startDegrees = primitive.Start * RADIANS_TO_DEGREES;
-        float sweepDegrees = primitive.Sweep * RADIANS_TO_DEGREES;
-        int copies = Math.Max(1, primitive.Repeat);
-        for (int copy = 0; copy < copies; copy++)
-        {
-            _path.AddArc(oval, startDegrees + (copy * FULL_TURN_DEGREES / copies), sweepDegrees);
-        }
-    }
-
-    private void BuildSmoothPath(VisualizerDrawList list, int start, int count, bool isClosed)
-    {
-        ReadOnlySpan<float> xs = list.Xs.Slice(start, count);
-        ReadOnlySpan<float> ys = list.Ys.Slice(start, count);
-        _path.Rewind();
-        _path.MoveTo(xs[0], ys[0]);
-        int segments = isClosed ? count : count - 1;
-        for (int i = 0; i < segments; i++)
-        {
-            int before = isClosed ? (i - 1 + count) % count : Math.Max(i - 1, 0);
-            int next = (i + 1) % count;
-            int after = isClosed ? (i + 2) % count : Math.Min(i + 2, count - 1);
-            _path.CubicTo(
-                xs[i] + ((xs[next] - xs[before]) / TANGENT_DIVISOR),
-                ys[i] + ((ys[next] - ys[before]) / TANGENT_DIVISOR),
-                xs[next] - ((xs[after] - xs[i]) / TANGENT_DIVISOR),
-                ys[next] - ((ys[after] - ys[i]) / TANGENT_DIVISOR),
-                xs[next],
-                ys[next]);
-        }
-
-        if (isClosed)
-        {
-            _path.Close();
-        }
-    }
-
-    private static SKColor ToColor(uint argb, float gain)
-    {
-        float alpha = ((argb >> 24) & byte.MaxValue) * gain;
-        return new SKColor(
-            (byte)((argb >> 16) & byte.MaxValue),
-            (byte)((argb >> 8) & byte.MaxValue),
-            (byte)(argb & byte.MaxValue),
-            ToByte(alpha));
-    }
-
-    private static SKColorF ToPremulColorF(uint argb, float gain, bool toLinear)
-    {
-        float a = Math.Clamp((((argb >> 24) & byte.MaxValue) / (float)byte.MaxValue) * gain, 0f, 1f);
-        float r = ((argb >> 16) & byte.MaxValue) / (float)byte.MaxValue;
-        float g = ((argb >> 8) & byte.MaxValue) / (float)byte.MaxValue;
-        float b = (argb & byte.MaxValue) / (float)byte.MaxValue;
-        if (toLinear)
-        {
-            r = SrgbToLinear(r);
-            g = SrgbToLinear(g);
-            b = SrgbToLinear(b);
-        }
-
-        return new SKColorF(r * a, g * a, b * a, a);
-    }
-
-    private static float SrgbToLinear(float channel)
-        => channel <= SRGB_LINEAR_THRESHOLD
-            ? channel / SRGB_LINEAR_SCALE
-            : MathF.Pow((channel + SRGB_GAMMA_OFFSET) / SRGB_GAMMA_SCALE, SRGB_GAMMA_EXPONENT);
 
     private static byte ToByte(float value) => (byte)Math.Clamp(MathF.Round(value), 0, byte.MaxValue);
 }

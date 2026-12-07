@@ -122,6 +122,21 @@ internal sealed class VisualizerShaders
         }
         """;
 
+    private const string EDGE_MASK_SKSL = """
+        uniform float2 uSize;
+        uniform float uMargin;
+
+        half4 main(float2 coord) {
+            float2 halfSize = uSize * 0.5;
+            float2 innerHalf = max(halfSize - float2(uMargin), float2(0.0));
+            float r = min(uMargin, min(innerHalf.x, innerHalf.y));
+            float2 p = abs(coord - halfSize) - (innerHalf - float2(r));
+            float d = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - r;
+            float mask = smoothstep(uMargin, -uMargin, d);
+            return half4(mask);
+        }
+        """;
+
     private static readonly ILogger<VisualizerShaders> _logger = ClientLoggingManager.CreateLogger<VisualizerShaders>();
     private static readonly Lazy<VisualizerShaders> _instance = new(() => new VisualizerShaders());
 
@@ -132,6 +147,7 @@ internal sealed class VisualizerShaders
         KawaseUp = Compile("kawase_up", KAWASE_UP_SKSL);
         CompositeEdge = Compile("composite_edge", COMPOSITE_EDGE_SKSL);
         RadialGlow = Compile("radial_glow", RADIAL_GLOW_SKSL);
+        EdgeMask = Compile("edge_mask", EDGE_MASK_SKSL);
     }
 
     public static VisualizerShaders Instance => _instance.Value;
@@ -145,6 +161,8 @@ internal sealed class VisualizerShaders
     public SKRuntimeEffect? CompositeEdge { get; }
 
     public SKRuntimeEffect? RadialGlow { get; }
+
+    public SKRuntimeEffect? EdgeMask { get; }
 
     private static SKRuntimeEffect? Compile(string name, string source)
     {

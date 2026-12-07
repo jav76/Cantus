@@ -39,6 +39,10 @@ public readonly record struct VisualizerQuality(
     public const int GPU_MEDIUM_PIXELS = 921_600;
     public const int GPU_LOW_PIXELS = 518_400;
 
+    public const int DESKTOP_GPU_HIGH_PIXELS = 8_294_400;
+    public const int DESKTOP_GPU_MEDIUM_PIXELS = 2_073_600;
+    public const int DESKTOP_GPU_LOW_PIXELS = 921_600;
+
     public const double MIN_ASPECT = 0.5;
     public const double MAX_ASPECT = 3.0;
     public const double MIN_DPI_SCALE = 1.0;
@@ -93,7 +97,7 @@ public readonly record struct VisualizerQuality(
         }
 
         double effectiveDpi = NormalizeDpiScale(dpiScale, tier, isBrowser);
-        int budget = GetGpuPixels(tier);
+        int budget = GetGpuPixels(tier, isBrowser);
         bool hasSize = double.IsFinite(logicalWidth)
             && double.IsFinite(logicalHeight)
             && logicalWidth >= 1
@@ -150,12 +154,19 @@ public readonly record struct VisualizerQuality(
         _ => LOW_PIXELS,
     };
 
-    private static int GetGpuPixels(VisualizerTier tier) => tier switch
-    {
-        VisualizerTier.High => GPU_HIGH_PIXELS,
-        VisualizerTier.Medium => GPU_MEDIUM_PIXELS,
-        _ => GPU_LOW_PIXELS,
-    };
+    private static int GetGpuPixels(VisualizerTier tier, bool isBrowser) => isBrowser
+        ? tier switch
+        {
+            VisualizerTier.High => GPU_HIGH_PIXELS,
+            VisualizerTier.Medium => GPU_MEDIUM_PIXELS,
+            _ => GPU_LOW_PIXELS,
+        }
+        : tier switch
+        {
+            VisualizerTier.High => DESKTOP_GPU_HIGH_PIXELS,
+            VisualizerTier.Medium => DESKTOP_GPU_MEDIUM_PIXELS,
+            _ => DESKTOP_GPU_LOW_PIXELS,
+        };
 
     private static (int Width, int Height) ScaleAndSnap(double width, double height, int maxDimension, int step)
     {

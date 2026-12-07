@@ -33,16 +33,20 @@ public sealed class VisualizerGpuGovernorTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1920, 1080, 1.0, VisualizerTier.High, 1920, 1080)]
-    [InlineData(1920, 1080, 2.0, VisualizerTier.High, 1920, 1080)]
-    [InlineData(1280, 720, 1.0, VisualizerTier.High, 1280, 720)]
-    [InlineData(1920, 1080, 1.0, VisualizerTier.Medium, 1280, 720)]
-    [InlineData(1920, 1080, 1.0, VisualizerTier.Low, 960, 540)]
+    [InlineData(1920, 1080, 1.0, VisualizerTier.High, false, 1920, 1080)]
+    [InlineData(1920, 1080, 2.0, VisualizerTier.High, false, 3840, 2160)]
+    [InlineData(1920, 1080, 2.0, VisualizerTier.High, true, 1920, 1080)]
+    [InlineData(1280, 720, 1.0, VisualizerTier.High, false, 1280, 720)]
+    [InlineData(1920, 1080, 1.0, VisualizerTier.Medium, false, 1920, 1080)]
+    [InlineData(1920, 1080, 1.0, VisualizerTier.Medium, true, 1280, 720)]
+    [InlineData(1920, 1080, 1.0, VisualizerTier.Low, false, 1280, 720)]
+    [InlineData(1920, 1080, 1.0, VisualizerTier.Low, true, 960, 540)]
     public void GetBufferSize_GpuHiDpi_RespectsNativeAndBudget(
         double width,
         double height,
         double dpiScale,
         VisualizerTier tier,
+        bool isBrowser,
         int expectedWidth,
         int expectedHeight)
     {
@@ -52,7 +56,8 @@ public sealed class VisualizerGpuGovernorTests : IDisposable
             height,
             dpiScale,
             tier,
-            isHardwareAccelerated: true);
+            isHardwareAccelerated: true,
+            isBrowser: isBrowser);
 
         // Assert
         w.Should().Be(expectedWidth);
@@ -333,8 +338,8 @@ public sealed class VisualizerGpuGovernorTests : IDisposable
         serialAfterFourTicks.Should().BeGreaterThan(serialBefore);
         vm.FrameSerial.Should().BeGreaterThan(serialAfterFourTicks);
         vm.Quality.IsHardwareAccelerated.Should().BeTrue();
-        vm.Quality.Width.Should().Be(1920);
-        vm.Quality.Height.Should().Be(1080);
+        vm.Quality.Width.Should().Be(3840);
+        vm.Quality.Height.Should().Be(2160);
         vm.Quality.DpiScale.Should().Be(2.0);
         vm.Quality.SampleCount.Should().Be(4);
         vm.Quality.BloomPasses.Should().Be(2);
@@ -343,7 +348,7 @@ public sealed class VisualizerGpuGovernorTests : IDisposable
         vm.Telemetry.IsHardwareAccelerated.Should().BeTrue();
         vm.GpuSummary.Should().Contain("Skia OpenGL").And.Contain("Test GPU");
         vm.FrameMetricsSummary.Should().Contain("fps").And.Contain("CPU");
-        vm.RenderResolutionSummary.Should().Contain("1920x1080").And.Contain("4x MSAA").And.Contain("F16");
+        vm.RenderResolutionSummary.Should().Contain("3840x2160").And.Contain("4x MSAA").And.Contain("F16");
     }
 
     [Fact]
