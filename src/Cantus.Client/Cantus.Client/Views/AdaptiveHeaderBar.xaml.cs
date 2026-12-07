@@ -300,7 +300,11 @@ public sealed partial class AdaptiveHeaderBar : UserControl
             or nameof(VisualizerViewModel.QualityPreference)
             or nameof(VisualizerViewModel.FrameRateCap)
             or nameof(VisualizerViewModel.GpuSummary)
-            or nameof(VisualizerViewModel.IsRenderingSupported))
+            or nameof(VisualizerViewModel.IsRenderingSupported)
+            or nameof(VisualizerViewModel.RequiresRestartForHardware)
+            or nameof(VisualizerViewModel.IsRenderModeLockedByStartup)
+            or nameof(VisualizerViewModel.IsQualityLockedByStartup)
+            or nameof(VisualizerViewModel.IsFrameRateLockedByStartup))
         {
             SyncThemeMenus();
         }

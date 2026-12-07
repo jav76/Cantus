@@ -17,9 +17,6 @@ namespace Cantus.Client.Views;
 /// </summary>
 internal static class ThemeMenuItems
 {
-    private const string DESKTOP_GL_RESTART_TOOLTIP =
-        "Switching desktop host OpenGL mode between hardware and software requires restarting the app.";
-
     private static readonly VisualizerRenderMode[] RENDER_MODES =
     [
         VisualizerRenderMode.Auto,
@@ -188,12 +185,15 @@ internal static class ThemeMenuItems
                 {
                     case VisualizerRenderMode mode:
                         radio.IsChecked = mode == visualizer.RenderMode;
+                        radio.IsEnabled = !visualizer.IsRenderModeLockedByStartup;
                         break;
                     case VisualizerQualityPreference quality:
                         radio.IsChecked = quality == visualizer.QualityPreference;
+                        radio.IsEnabled = !visualizer.IsQualityLockedByStartup;
                         break;
                     case VisualizerFrameRateCap cap:
                         radio.IsChecked = cap == visualizer.FrameRateCap;
+                        radio.IsEnabled = !visualizer.IsFrameRateLockedByStartup;
                         break;
                 }
             }
@@ -235,12 +235,6 @@ internal static class ThemeMenuItems
                 GroupName = renderGroup,
                 Tag = mode,
             };
-#if !__WASM__
-            if (mode is VisualizerRenderMode.Hardware or VisualizerRenderMode.Software)
-            {
-                ToolTipService.SetToolTip(radio, DESKTOP_GL_RESTART_TOOLTIP);
-            }
-#endif
             radio.Click += (sender, e) => menu.OnRenderModeSelected(mode);
             sub.Items.Add(radio);
         }
@@ -301,10 +295,7 @@ internal static class ThemeMenuItems
 #if __WASM__
         return false;
 #else
-        return (visualizer.RenderMode == VisualizerRenderMode.Hardware
-                && visualizer.Capabilities.Backend == VisualizerBackendKind.SkiaSoftware)
-            || (visualizer.RenderMode == VisualizerRenderMode.Software
-                && visualizer.Capabilities.IsHardwareAccelerated);
+        return visualizer.RequiresRestartForHardware;
 #endif
     }
 
