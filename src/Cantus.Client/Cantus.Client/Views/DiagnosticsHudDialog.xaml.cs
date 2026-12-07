@@ -1,3 +1,4 @@
+using Cantus.Client.Models;
 using Cantus.Client.Services;
 using Cantus.Client.ViewModels;
 
@@ -17,6 +18,10 @@ public sealed partial class DiagnosticsHudDialog : ContentDialog
 
     public ResponsiveLayoutManager Layout { get; }
 
+    public VisualizerViewModel Visualizer { get; }
+
+    public Brush WarningBrush => ServerSettingsEntry.WarningBrush;
+
     public DiagnosticsHudDialog(LyricsViewModel viewModel)
     {
         ViewModel = viewModel;
@@ -25,7 +30,8 @@ public sealed partial class DiagnosticsHudDialog : ContentDialog
         Session = viewModel.Session;
         Theme = viewModel.Theme;
         Layout = viewModel.Layout;
-        this.InitializeComponent();
+        Visualizer = viewModel.Visualizer;
+        InitializeComponent();
         DialogLightDismiss.Enable(this);
     }
 
@@ -55,4 +61,24 @@ public sealed partial class DiagnosticsHudDialog : ContentDialog
     {
         return volume.HasValue ? $"{volume.Value}%" : "N/A";
     }
+
+    public string GetRenderResolutionText(string? summary = null) =>
+        !string.IsNullOrEmpty(summary) ? summary : "Pending";
+
+    public string GetVisualizerModeText(
+        VisualizerState state,
+        VisualizerQualityPreference quality,
+        VisualizerFrameRateCap frameRateCap,
+        VisualizerScene activeScene) =>
+        $"{state} | Quality: {quality.GetDisplayName()} | Cap: {frameRateCap.GetDisplayName()} | Scene: {activeScene}";
+
+    public string GetVisualizerFallbackText(VisualizerGpuCapabilities capabilities) =>
+        !string.IsNullOrEmpty(capabilities.FallbackReason)
+            ? $"Fallback: {capabilities.FallbackReason}"
+            : string.Empty;
+
+    public Visibility GetVisualizerFallbackVisibility(VisualizerGpuCapabilities capabilities) =>
+        !string.IsNullOrEmpty(capabilities.FallbackReason)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 }

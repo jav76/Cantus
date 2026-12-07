@@ -10,7 +10,8 @@
                Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}"
                CornerRadius="16">
 
-    <StackPanel Spacing="16" MinWidth="{x:Bind Layout.DiagnosticsHudMinWidth, Mode=OneWay}" Margin="0,12,0,0">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="16" MinWidth="{x:Bind Layout.DiagnosticsHudMinWidth, Mode=OneWay}" Margin="0,12,0,0">
         
         <!-- SignalR Engine & Network -->
         <Border Background="#15FFFFFF" BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}" BorderThickness="1" CornerRadius="10" Padding="14">
@@ -67,6 +68,27 @@
             </StackPanel>
         </Border>
 
+        <!-- Visualizer & GPU -->
+        <Border Background="#15FFFFFF" BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}" BorderThickness="1" CornerRadius="10" Padding="14">
+            <StackPanel Spacing="8">
+                <TextBlock Text="Visualizer &amp; GPU" Style="{StaticResource CantusSectionLabelStyle}" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Backend / Acceleration:" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" FontSize="13" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind Visualizer.GpuSummary, Mode=OneWay}" Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}" FontFamily="{StaticResource CantusTextSemiBoldFontFamily}" FontSize="13" TextWrapping="Wrap" ToolTipService.ToolTip="{x:Bind Visualizer.GpuSummary, Mode=OneWay}" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Frame Rate &amp; Timing:" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" FontSize="13" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind Visualizer.FrameMetricsSummary, Mode=OneWay}" Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}" FontSize="13" TextWrapping="Wrap" ToolTipService.ToolTip="{x:Bind Visualizer.FrameMetricsSummary, Mode=OneWay}" />
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Render Resolution:" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" FontSize="13" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind GetRenderResolutionText(Visualizer.RenderResolutionSummary), Mode=OneWay}" Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}" FontSize="13" TextWrapping="Wrap" ToolTipService.ToolTip="{x:Bind GetRenderResolutionText(Visualizer.RenderResolutionSummary), Mode=OneWay}" />
+
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Quality / Mode:" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" FontSize="13" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind GetVisualizerModeText(Visualizer.State, Visualizer.QualityPreference, Visualizer.FrameRateCap, Visualizer.ActiveScene), Mode=OneWay}" Foreground="{x:Bind Theme.TextPrimaryBrush, Mode=OneWay}" FontSize="13" TextWrapping="Wrap" />
+                </Grid>
+                <TextBlock Text="{x:Bind GetVisualizerFallbackText(Visualizer.Capabilities), Mode=OneWay}" Visibility="{x:Bind GetVisualizerFallbackVisibility(Visualizer.Capabilities), Mode=OneWay}" Foreground="{x:Bind WarningBrush}" FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
         <!-- Build & Runtime Info -->
         <Border Background="#15FFFFFF" BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}" BorderThickness="1" CornerRadius="10" Padding="14">
             <StackPanel Spacing="8">
@@ -80,5 +102,6 @@
                 </Grid>
             </StackPanel>
         </Border>
-    </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </ContentDialog>
