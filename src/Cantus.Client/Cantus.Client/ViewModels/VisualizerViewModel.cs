@@ -713,8 +713,8 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
             _governor.FrameIntervalMs,
             _governor.SampleCount,
             _governor.BloomPasses,
-            _governor.MeanPaintMs,
-            _governor.MedianPresentedMs,
+            _governor.LastChangeMeanSubmitMs,
+            _governor.LastChangeMedianPresentedMs,
             _governor.IsTooSlow);
         RefreshState();
         UpdateTelemetryAndHud(forceHudUpdate: true, nowMs: _nowMs);

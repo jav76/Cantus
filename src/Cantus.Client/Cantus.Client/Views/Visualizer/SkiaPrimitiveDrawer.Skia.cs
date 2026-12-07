@@ -142,6 +142,97 @@ internal sealed class SkiaPrimitiveDrawer : IDisposable
         FlushRectBatch(canvas, ref rectCount);
     }
 
+    public void DrawCachedPath(
+        SKCanvas canvas,
+        SKPath cachedPath,
+        VisualizerFill fill,
+        uint colorA,
+        uint rampLow,
+        uint rampMid,
+        uint rampHot,
+        float size,
+        bool isRoundJoin,
+        float baseGain,
+        float alphaScale,
+        float minStroke)
+    {
+        if (_disposed || alphaScale <= 0f)
+        {
+            return;
+        }
+
+        SKColor color = ToColor(colorA, baseGain, alphaScale);
+        if (color.Alpha == 0)
+        {
+            return;
+        }
+
+        _shapePaint.Shader = null;
+        _shapePaint.Color = color;
+        _shapePaint.Style = SKPaintStyle.Stroke;
+        _shapePaint.StrokeCap = SKStrokeCap.Butt;
+        _shapePaint.StrokeJoin = isRoundJoin ? SKStrokeJoin.Round : SKStrokeJoin.Miter;
+        _shapePaint.StrokeWidth = MathF.Max(size, minStroke);
+
+        if (fill == VisualizerFill.SweepRamp)
+        {
+            SKShader sweepShader = GetOrCreateSweepShader(rampLow, rampMid, rampHot);
+            UseShader(sweepShader, color.Alpha);
+        }
+
+        canvas.DrawPath(cachedPath, _shapePaint);
+        _shapePaint.Shader = null;
+    }
+
+    public static void BuildArcsInto(SKPath target, in VisualizerPrimitive primitive)
+    {
+        target.Rewind();
+        SKRect oval = new(
+            primitive.X0 - primitive.X1,
+            primitive.Y0 - primitive.X1,
+            primitive.X0 + primitive.X1,
+            primitive.Y0 + primitive.X1);
+        float startDegrees = primitive.Start * RADIANS_TO_DEGREES;
+        float sweepDegrees = primitive.Sweep * RADIANS_TO_DEGREES;
+        int copies = Math.Max(1, primitive.Repeat);
+        for (int copy = 0; copy < copies; copy++)
+        {
+            target.AddArc(oval, startDegrees + (copy * FULL_TURN_DEGREES / copies), sweepDegrees);
+        }
+    }
+
+    public static void BuildSmoothPathInto(
+        SKPath target,
+        VisualizerDrawList list,
+        int start,
+        int count,
+        bool isClosed)
+    {
+        ReadOnlySpan<float> xs = list.Xs.Slice(start, count);
+        ReadOnlySpan<float> ys = list.Ys.Slice(start, count);
+        target.Rewind();
+        target.MoveTo(xs[0], ys[0]);
+        int segments = isClosed ? count : count - 1;
+        for (int i = 0; i < segments; i++)
+        {
+            int before = isClosed ? (i - 1 + count) % count : Math.Max(i - 1, 0);
+            int next = (i + 1) % count;
+            int after = isClosed ? (i + 2) % count : Math.Min(i + 2, count - 1);
+            target.CubicTo(
+                xs[i] + ((xs[next] - xs[before]) / TANGENT_DIVISOR),
+                ys[i] + ((ys[next] - ys[before]) / TANGENT_DIVISOR),
+                xs[next] - ((xs[after] - xs[i]) / TANGENT_DIVISOR),
+                ys[next] - ((ys[after] - ys[i]) / TANGENT_DIVISOR),
+                xs[next],
+                ys[next]);
+        }
+
+        if (isClosed)
+        {
+            target.Close();
+        }
+    }
+
     public void InvalidateSweepCache()
     {
         _cachedSweepShader?.Dispose();
@@ -369,49 +460,10 @@ internal sealed class SkiaPrimitiveDrawer : IDisposable
         _shapePaint.Color = SKColors.White.WithAlpha(alpha);
     }
 
-    private void BuildArcs(in VisualizerPrimitive primitive)
-    {
-        _path.Rewind();
-        SKRect oval = new(
-            primitive.X0 - primitive.X1,
-            primitive.Y0 - primitive.X1,
-            primitive.X0 + primitive.X1,
-            primitive.Y0 + primitive.X1);
-        float startDegrees = primitive.Start * RADIANS_TO_DEGREES;
-        float sweepDegrees = primitive.Sweep * RADIANS_TO_DEGREES;
-        int copies = Math.Max(1, primitive.Repeat);
-        for (int copy = 0; copy < copies; copy++)
-        {
-            _path.AddArc(oval, startDegrees + (copy * FULL_TURN_DEGREES / copies), sweepDegrees);
-        }
-    }
+    private void BuildArcs(in VisualizerPrimitive primitive) => BuildArcsInto(_path, in primitive);
 
     private void BuildSmoothPath(VisualizerDrawList list, int start, int count, bool isClosed)
-    {
-        ReadOnlySpan<float> xs = list.Xs.Slice(start, count);
-        ReadOnlySpan<float> ys = list.Ys.Slice(start, count);
-        _path.Rewind();
-        _path.MoveTo(xs[0], ys[0]);
-        int segments = isClosed ? count : count - 1;
-        for (int i = 0; i < segments; i++)
-        {
-            int before = isClosed ? (i - 1 + count) % count : Math.Max(i - 1, 0);
-            int next = (i + 1) % count;
-            int after = isClosed ? (i + 2) % count : Math.Min(i + 2, count - 1);
-            _path.CubicTo(
-                xs[i] + ((xs[next] - xs[before]) / TANGENT_DIVISOR),
-                ys[i] + ((ys[next] - ys[before]) / TANGENT_DIVISOR),
-                xs[next] - ((xs[after] - xs[i]) / TANGENT_DIVISOR),
-                ys[next] - ((ys[after] - ys[i]) / TANGENT_DIVISOR),
-                xs[next],
-                ys[next]);
-        }
-
-        if (isClosed)
-        {
-            _path.Close();
-        }
-    }
+        => BuildSmoothPathInto(_path, list, start, count, isClosed);
 
     private static SKColor ToColor(uint argb, float baseGain, float alphaScale)
     {

@@ -6,6 +6,7 @@ using Cantus.Client.Services;
 using Cantus.Client.Services.Audio;
 using Cantus.Client.ViewModels;
 using Cantus.Client.Views;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -34,6 +35,7 @@ public sealed partial class MainPage : Page
     private bool _isPageLoaded;
     private bool _isHostVisible = true;
     private bool _isRenderLoopHooked;
+    private bool _isFrameQueued;
 
     public MainPage()
     {
@@ -80,6 +82,7 @@ public sealed partial class MainPage : Page
             _isPageLoaded = false;
             ViewModel.NeedsHighRateTicksChanged -= OnNeedsHighRateTicksChanged;
             SyncRenderLoopSubscription();
+            _isFrameQueued = false;
             ViewModel.SetRenderLoopMode(usesExternalRenderLoop: false, isVisible: _isHostVisible);
             _visibilityChecker.Stop();
         };
@@ -124,6 +127,28 @@ public sealed partial class MainPage : Page
 
     private void OnCompositionTargetRendering(object? sender, object e)
     {
+        if (_isFrameQueued || !_isPageLoaded || !_isHostVisible)
+        {
+            return;
+        }
+
+        _isFrameQueued = true;
+        if (!DispatcherQueue.TryEnqueue(
+                Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                DispatchRenderFrame))
+        {
+            _isFrameQueued = false;
+        }
+    }
+
+    private void DispatchRenderFrame()
+    {
+        _isFrameQueued = false;
+        if (!_isPageLoaded || !_isHostVisible || !ViewModel.NeedsHighRateTicks)
+        {
+            return;
+        }
+
         ViewModel.OnRenderFrame(Environment.TickCount64);
     }
 

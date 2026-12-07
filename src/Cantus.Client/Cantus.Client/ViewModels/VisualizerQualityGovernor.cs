@@ -164,6 +164,12 @@ public sealed class VisualizerQualityGovernor
         ? MILLISECONDS_PER_SECOND / MeanPresentedMs
         : 0;
 
+    /// <summary>Mean CPU submit/paint ms captured right before the most recent quality or fallback transition.</summary>
+    public double LastChangeMeanSubmitMs { get; private set; }
+
+    /// <summary>Median presented interval ms captured right before the most recent quality or fallback transition.</summary>
+    public double LastChangeMedianPresentedMs { get; private set; }
+
     /// <summary>
     /// Starts over with the software profile: High on the desktop at 16 ms, Medium in the
     /// browser at 33 ms, and one tier lower on a Display. Clock baseline is preserved.
@@ -195,6 +201,8 @@ public sealed class VisualizerQualityGovernor
         _maxSampleCount = Math.Max(1, maxSampleCount);
         QualityPreference = qualityPreference;
         FrameRateCap = frameRateCap;
+        LastChangeMeanSubmitMs = 0;
+        LastChangeMedianPresentedMs = 0;
         IsTooSlow = false;
         ShouldFallbackToSoftware = false;
         _hasLateTicks = false;
@@ -471,6 +479,8 @@ public sealed class VisualizerQualityGovernor
                 _gpuFallbackFrames = slowFrame ? _gpuFallbackFrames + 1 : 0;
                 if (_gpuFallbackFrames >= GPU_FALLBACK_FRAMES)
                 {
+                    LastChangeMeanSubmitMs = MeanPaintMs;
+                    LastChangeMedianPresentedMs = MedianPresentedMs;
                     ShouldFallbackToSoftware = true;
                     RenderIntervalMs = Math.Max(RenderIntervalMs, MAX_INTERVAL_MS);
                     _lastChangeMs = nowMs;
@@ -746,6 +756,8 @@ public sealed class VisualizerQualityGovernor
 
     private void MarkChanged(long nowMs)
     {
+        LastChangeMeanSubmitMs = MeanPaintMs;
+        LastChangeMedianPresentedMs = MedianPresentedMs;
         _lastChangeMs = nowMs;
         _lateTicks = 0;
         ResetWindow();

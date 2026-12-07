@@ -1,5 +1,6 @@
 #if HAS_UNO && !__WASM__
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using Cantus.Client.Models;
 using Cantus.Client.Services;
@@ -14,14 +15,19 @@ namespace Cantus.Client.Views;
 /// Records anti-aliased vector geometry, precompiled SkSL shaders, and GPU blur layers
 /// directly onto Uno's <see cref="SKCanvasElement.RenderOverride"/> canvas so Uno replays
 /// every frame on the desktop host's hardware GPU surface at native physical resolution.
+/// Immutable <see cref="SKPath"/> instances are built once per frame inside each trail slot
+/// so Skia Ganesh caches GPU path tessellations across echo frames.
 /// </summary>
 internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
 {
-    private const int MAX_TRAIL_HISTORY = 32;
-    private const int HIGH_HISTORY_DEPTH = 28;
-    private const int MEDIUM_HISTORY_DEPTH = 16;
-    private const int LOW_HISTORY_DEPTH = 10;
-    private const int BLOOM_ECHO_COUNT = 2;
+    private const int MAX_TRAIL_HISTORY = 24;
+    private const int SIMPLE_SCENE_PRIMITIVE_THRESHOLD = 8;
+    private const int SIMPLE_HIGH_HISTORY_DEPTH = 22;
+    private const int SIMPLE_MEDIUM_HISTORY_DEPTH = 14;
+    private const int SIMPLE_LOW_HISTORY_DEPTH = 8;
+    private const int COMPLEX_HIGH_HISTORY_DEPTH = 12;
+    private const int COMPLEX_MEDIUM_HISTORY_DEPTH = 8;
+    private const int COMPLEX_LOW_HISTORY_DEPTH = 5;
     private const float EDGE_MARGIN_FRACTION = 0.10f;
     private const float BASE_MIN_PHYSICAL_PX = 1.25f;
     private const float MIN_TRAIL_ALPHA = 0.004f;
@@ -45,9 +51,10 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
 
     private readonly TrailSlot[] _slots = new TrailSlot[MAX_TRAIL_HISTORY];
     private readonly int[] _orderedEchoIndices = new int[MAX_TRAIL_HISTORY];
-    private readonly VisualizerDrawList _currentList = new();
 
     private VisualizerQuality _currentQuality;
+    private float _currentBloomStrength;
+    private int _currentPrimitiveCount;
     private long _lastAdvancedFrameSerial = -1;
     private long _lastPresentedTimestamp;
     private int _latestSlotIndex = -1;
@@ -96,8 +103,8 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
         if (isResting)
         {
             ClearTrailSlots();
-            _currentList.Clear();
-            _currentList.Feedback = FeedbackTransform.Identity;
+            _currentBloomStrength = 0f;
+            _currentPrimitiveCount = 0;
             _hasContent = false;
             _lastAdvancedFrameSerial = frameSerial;
             _lastPresentedTimestamp = 0;
@@ -110,10 +117,11 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
             _lastPresentedTimestamp = 0;
         }
 
-        CopyDrawList(drawList, _currentList);
+        _currentBloomStrength = drawList.BloomStrength;
+        _currentPrimitiveCount = drawList.Items.Length;
         if (frameSerial != _lastAdvancedFrameSerial)
         {
-            AdvanceTrailHistory(_currentList);
+            AdvanceTrailHistory(drawList);
             _lastAdvancedFrameSerial = frameSerial;
         }
 
@@ -123,8 +131,8 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
     public void Clear()
     {
         ClearTrailSlots();
-        _currentList.Clear();
-        _currentList.Feedback = FeedbackTransform.Identity;
+        _currentBloomStrength = 0f;
+        _currentPrimitiveCount = 0;
         _hasContent = false;
         _isResting = true;
         _lastAdvancedFrameSerial = -1;
@@ -139,7 +147,7 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
     {
         submitMs = 0d;
         presentedIntervalMs = 0d;
-        if (_disposed || !_hasContent || _isResting)
+        if (_disposed || !_hasContent || _isResting || _latestSlotIndex < 0)
         {
             return;
         }
@@ -180,6 +188,7 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
         }
 
         _disposed = true;
+        ClearTrailSlots();
         _primitiveDrawer.Dispose();
         _cachedBloomFilter?.Dispose();
         _cachedBloomFilter = null;
@@ -221,12 +230,13 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
         float effectiveDpi = MathF.Max(1f, (float)_currentQuality.DpiScale);
         float minStroke = (BASE_MIN_PHYSICAL_PX / effectiveDpi) / MathF.Max(1f, unit);
         SKRect bounds = new(0f, 0f, width, height);
+        TrailSlot currentSlot = _slots[_latestSlotIndex];
 
         canvas.Save();
         canvas.ClipRect(bounds);
         canvas.SaveLayer(bounds, _outerLayerPaint);
 
-        int maxEchoes = GetHistoryDepth(_currentQuality.Tier);
+        int maxEchoes = GetHistoryDepth(_currentQuality.Tier, _currentPrimitiveCount);
         int echoCount = GatherOrderedEchoes(maxEchoes);
 
         // Pass 1: Crisp native-resolution vector trail echoes (oldest to newest), plus current Trail layer.
@@ -237,15 +247,14 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
             canvas.Translate(centreX, centreY);
             canvas.Scale(unit);
             canvas.Concat(slot.Matrix);
-            _primitiveDrawer.DrawPrimitivesInSceneSpace(
+            DrawSlotPrimitives(
                 canvas,
-                slot.DrawList,
+                slot,
                 minStroke,
                 includeTrail: true,
                 includeGlow: true,
                 includeFront: false,
                 useTrailGainOnGlow: true,
-                isLinearF16: false,
                 alphaScale: slot.Alpha);
             canvas.Restore();
         }
@@ -253,25 +262,24 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
         canvas.Save();
         canvas.Translate(centreX, centreY);
         canvas.Scale(unit);
-        _primitiveDrawer.DrawPrimitivesInSceneSpace(
+        DrawSlotPrimitives(
             canvas,
-            _currentList,
+            currentSlot,
             minStroke,
             includeTrail: true,
             includeGlow: false,
             includeFront: false,
             useTrailGainOnGlow: false,
-            isLinearF16: false,
             alphaScale: 1f);
         canvas.Restore();
 
-        // Pass 2: GPU Gaussian bloom over current trail/glow plus the newest echoes.
-        if (_currentQuality.HasBloom && _currentList.BloomStrength > 0f)
+        // Pass 2: GPU Gaussian bloom over the current frame's Trail and Glow layers.
+        if (_currentQuality.HasBloom && _currentBloomStrength > 0f)
         {
             float sigma = ComputeBloomSigma(unit, _currentQuality.BloomPasses);
             SKImageFilter bloomFilter = GetOrCreateBloomFilter(sigma);
             byte bloomAlpha = (byte)Math.Clamp(
-                MathF.Round(Math.Clamp(_currentList.BloomStrength, 0f, 1f) * byte.MaxValue),
+                MathF.Round(Math.Clamp(_currentBloomStrength, 0f, 1f) * byte.MaxValue),
                 0,
                 byte.MaxValue);
 
@@ -279,39 +287,17 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
             _bloomLayerPaint.Color = SKColors.White.WithAlpha(bloomAlpha);
             canvas.SaveLayer(bounds, _bloomLayerPaint);
 
-            int recentStart = Math.Max(0, echoCount - BLOOM_ECHO_COUNT);
-            for (int i = recentStart; i < echoCount; i++)
-            {
-                TrailSlot slot = _slots[_orderedEchoIndices[i]];
-                canvas.Save();
-                canvas.Translate(centreX, centreY);
-                canvas.Scale(unit);
-                canvas.Concat(slot.Matrix);
-                _primitiveDrawer.DrawPrimitivesInSceneSpace(
-                    canvas,
-                    slot.DrawList,
-                    minStroke,
-                    includeTrail: true,
-                    includeGlow: true,
-                    includeFront: false,
-                    useTrailGainOnGlow: true,
-                    isLinearF16: false,
-                    alphaScale: slot.Alpha);
-                canvas.Restore();
-            }
-
             canvas.Save();
             canvas.Translate(centreX, centreY);
             canvas.Scale(unit);
-            _primitiveDrawer.DrawPrimitivesInSceneSpace(
+            DrawSlotPrimitives(
                 canvas,
-                _currentList,
+                currentSlot,
                 minStroke,
                 includeTrail: true,
                 includeGlow: true,
                 includeFront: false,
                 useTrailGainOnGlow: true,
-                isLinearF16: false,
                 alphaScale: 1f);
             canvas.Restore();
 
@@ -323,15 +309,14 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
         canvas.Save();
         canvas.Translate(centreX, centreY);
         canvas.Scale(unit);
-        _primitiveDrawer.DrawPrimitivesInSceneSpace(
+        DrawSlotPrimitives(
             canvas,
-            _currentList,
+            currentSlot,
             minStroke,
             includeTrail: false,
             includeGlow: true,
             includeFront: true,
             useTrailGainOnGlow: false,
-            isLinearF16: false,
             alphaScale: 1f);
         canvas.Restore();
 
@@ -340,6 +325,65 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
 
         canvas.Restore();
         canvas.Restore();
+    }
+
+    private void DrawSlotPrimitives(
+        SKCanvas canvas,
+        TrailSlot slot,
+        float minStroke,
+        bool includeTrail,
+        bool includeGlow,
+        bool includeFront,
+        bool useTrailGainOnGlow,
+        float alphaScale)
+    {
+        if (slot.NonPathDrawList.Items.Length > 0)
+        {
+            _primitiveDrawer.DrawPrimitivesInSceneSpace(
+                canvas,
+                slot.NonPathDrawList,
+                minStroke,
+                includeTrail,
+                includeGlow,
+                includeFront,
+                useTrailGainOnGlow,
+                isLinearF16: false,
+                alphaScale);
+        }
+
+        List<CachedPathEntry> paths = slot.CachedPaths;
+        for (int i = 0; i < paths.Count; i++)
+        {
+            CachedPathEntry entry = paths[i];
+            bool include = entry.Layer switch
+            {
+                VisualizerLayer.Trail => includeTrail,
+                VisualizerLayer.Glow => includeGlow,
+                VisualizerLayer.Front => includeFront,
+                _ => false,
+            };
+            if (!include)
+            {
+                continue;
+            }
+
+            float baseGain = useTrailGainOnGlow && entry.Layer == VisualizerLayer.Glow
+                ? slot.NonPathDrawList.TrailGain
+                : 1f;
+            _primitiveDrawer.DrawCachedPath(
+                canvas,
+                entry.Path,
+                entry.Fill,
+                entry.ColorA,
+                slot.NonPathDrawList.RampLow,
+                slot.NonPathDrawList.RampMid,
+                slot.NonPathDrawList.RampHot,
+                entry.Size,
+                entry.IsRoundJoin,
+                baseGain,
+                alphaScale,
+                minStroke);
+        }
     }
 
     private void ApplyEdgeFade(SKCanvas canvas, SKRect bounds, float width, float height)
@@ -410,22 +454,46 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
         return Math.Clamp(unit * factor, MIN_BLOOM_SIGMA, MAX_BLOOM_SIGMA);
     }
 
-    private static int GetHistoryDepth(VisualizerTier tier) => tier switch
+    private static int GetHistoryDepth(VisualizerTier tier, int primitiveCount)
     {
-        VisualizerTier.High => HIGH_HISTORY_DEPTH,
-        VisualizerTier.Medium => MEDIUM_HISTORY_DEPTH,
-        _ => LOW_HISTORY_DEPTH,
-    };
+        if (primitiveCount <= SIMPLE_SCENE_PRIMITIVE_THRESHOLD)
+        {
+            return tier switch
+            {
+                VisualizerTier.High => SIMPLE_HIGH_HISTORY_DEPTH,
+                VisualizerTier.Medium => SIMPLE_MEDIUM_HISTORY_DEPTH,
+                _ => SIMPLE_LOW_HISTORY_DEPTH,
+            };
+        }
+
+        return tier switch
+        {
+            VisualizerTier.High => COMPLEX_HIGH_HISTORY_DEPTH,
+            VisualizerTier.Medium => COMPLEX_MEDIUM_HISTORY_DEPTH,
+            _ => COMPLEX_LOW_HISTORY_DEPTH,
+        };
+    }
 
     private void ClearTrailSlots()
     {
         for (int i = 0; i < MAX_TRAIL_HISTORY; i++)
         {
-            _slots[i].Active = false;
-            _slots[i].DrawList.Clear();
+            ClearSlot(_slots[i]);
         }
 
         _latestSlotIndex = -1;
+    }
+
+    private static void ClearSlot(TrailSlot slot)
+    {
+        slot.Active = false;
+        slot.NonPathDrawList.Clear();
+        for (int i = 0; i < slot.CachedPaths.Count; i++)
+        {
+            slot.CachedPaths[i].Path.Dispose();
+        }
+
+        slot.CachedPaths.Clear();
     }
 
     private void AdvanceTrailHistory(VisualizerDrawList source)
@@ -446,8 +514,7 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
                 StepTrailEntry(ref slot.Matrix, ref slot.Alpha, in stepMatrix, retain, floorFade);
                 if (slot.Alpha <= MIN_TRAIL_ALPHA)
                 {
-                    slot.Active = false;
-                    slot.DrawList.Clear();
+                    ClearSlot(slot);
                 }
                 else if (slot.Sequence < oldestSequence)
                 {
@@ -464,12 +531,68 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
 
         int targetIndex = freeIndex >= 0 ? freeIndex : oldestIndex;
         TrailSlot newest = _slots[targetIndex];
-        CopyTrailAndGlowPrimitives(source, newest.DrawList);
+        ClearSlot(newest);
+        CaptureFrameIntoSlot(source, newest);
         newest.Matrix = SKMatrix.Identity;
         newest.Alpha = 1f;
         newest.Sequence = _latestSlotIndex >= 0 ? _slots[_latestSlotIndex].Sequence + 1 : 1;
         newest.Active = true;
         _latestSlotIndex = targetIndex;
+    }
+
+    private static void CaptureFrameIntoSlot(VisualizerDrawList source, TrailSlot destination)
+    {
+        VisualizerDrawList nonPath = destination.NonPathDrawList;
+        nonPath.Feedback = source.Feedback;
+        nonPath.RampLow = source.RampLow;
+        nonPath.RampMid = source.RampMid;
+        nonPath.RampHot = source.RampHot;
+        nonPath.TrailGain = source.TrailGain;
+        nonPath.BloomStrength = source.BloomStrength;
+
+        ReadOnlySpan<VisualizerPrimitive> items = source.Items;
+        for (int i = 0; i < items.Length; i++)
+        {
+            ref readonly VisualizerPrimitive primitive = ref items[i];
+            if (primitive.Shape == VisualizerShape.Arc)
+            {
+                SKPath arcPath = new();
+                SkiaPrimitiveDrawer.BuildArcsInto(arcPath, in primitive);
+                destination.CachedPaths.Add(new CachedPathEntry(
+                    arcPath,
+                    primitive.Fill,
+                    primitive.Layer,
+                    primitive.ColorA,
+                    primitive.Size,
+                    IsRoundJoin: false));
+            }
+            else if (primitive.Shape == VisualizerShape.Path)
+            {
+                if (primitive.PointCount < 2)
+                {
+                    continue;
+                }
+
+                SKPath smoothPath = new();
+                SkiaPrimitiveDrawer.BuildSmoothPathInto(
+                    smoothPath,
+                    source,
+                    primitive.PointStart,
+                    primitive.PointCount,
+                    primitive.IsClosed);
+                destination.CachedPaths.Add(new CachedPathEntry(
+                    smoothPath,
+                    primitive.Fill,
+                    primitive.Layer,
+                    primitive.ColorA,
+                    primitive.Size,
+                    IsRoundJoin: true));
+            }
+            else
+            {
+                nonPath.Add(in primitive);
+            }
+        }
     }
 
     private int GatherOrderedEchoes(int maxEchoes)
@@ -485,7 +608,7 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
             _orderedEchoIndices[count++] = i;
         }
 
-        // Insertion sort by ascending Sequence (oldest first) over at most 31 entries.
+        // Insertion sort by ascending Sequence (oldest first) over at most 23 entries.
         for (int i = 1; i < count; i++)
         {
             int key = _orderedEchoIndices[i];
@@ -514,74 +637,18 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
         return count;
     }
 
-    private static void CopyDrawList(VisualizerDrawList source, VisualizerDrawList destination)
-    {
-        destination.Clear();
-        destination.Feedback = source.Feedback;
-        destination.RampLow = source.RampLow;
-        destination.RampMid = source.RampMid;
-        destination.RampHot = source.RampHot;
-        destination.TrailGain = source.TrailGain;
-        destination.BloomStrength = source.BloomStrength;
-
-        ReadOnlySpan<float> xs = source.Xs;
-        ReadOnlySpan<float> ys = source.Ys;
-        for (int i = 0; i < xs.Length; i++)
-        {
-            destination.AddPoint(xs[i], ys[i]);
-        }
-
-        ReadOnlySpan<VisualizerPrimitive> items = source.Items;
-        for (int i = 0; i < items.Length; i++)
-        {
-            destination.Add(items[i]);
-        }
-    }
-
-    private static void CopyTrailAndGlowPrimitives(VisualizerDrawList source, VisualizerDrawList destination)
-    {
-        destination.Clear();
-        destination.Feedback = source.Feedback;
-        destination.RampLow = source.RampLow;
-        destination.RampMid = source.RampMid;
-        destination.RampHot = source.RampHot;
-        destination.TrailGain = source.TrailGain;
-        destination.BloomStrength = source.BloomStrength;
-
-        ReadOnlySpan<VisualizerPrimitive> items = source.Items;
-        ReadOnlySpan<float> xs = source.Xs;
-        ReadOnlySpan<float> ys = source.Ys;
-
-        for (int i = 0; i < items.Length; i++)
-        {
-            ref readonly VisualizerPrimitive primitive = ref items[i];
-            if (primitive.Layer == VisualizerLayer.Front)
-            {
-                continue;
-            }
-
-            if (primitive.PointCount > 0)
-            {
-                int newPointStart = destination.Xs.Length;
-                for (int p = 0; p < primitive.PointCount; p++)
-                {
-                    int srcIdx = primitive.PointStart + p;
-                    destination.AddPoint(xs[srcIdx], ys[srcIdx]);
-                }
-
-                VisualizerPrimitive remapped = primitive with { PointStart = newPointStart };
-                destination.Add(in remapped);
-            }
-            else
-            {
-                destination.Add(in primitive);
-            }
-        }
-    }
+    private readonly record struct CachedPathEntry(
+        SKPath Path,
+        VisualizerFill Fill,
+        VisualizerLayer Layer,
+        uint ColorA,
+        float Size,
+        bool IsRoundJoin);
 
     private sealed class TrailSlot
     {
-        public readonly VisualizerDrawList DrawList = new();
+        public readonly VisualizerDrawList NonPathDrawList = new();
+        public readonly List<CachedPathEntry> CachedPaths = new();
         public SKMatrix Matrix = SKMatrix.Identity;
         public float Alpha;
         public long Sequence;
