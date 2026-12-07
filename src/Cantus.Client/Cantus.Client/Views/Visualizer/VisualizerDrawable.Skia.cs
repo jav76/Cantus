@@ -46,6 +46,8 @@ internal sealed class VisualizerDrawable : SKDrawable
         _backend = backend ?? new SkiaGpuVisualizerBackend();
     }
 
+    public bool IsGpuActive => _backend.IsGpuActive;
+
     public bool TryConsumeCapabilities(out VisualizerGpuCapabilities capabilities)
         => _backend.TryConsumeCapabilities(out capabilities);
 

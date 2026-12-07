@@ -14,6 +14,8 @@ internal interface IVisualizerRenderBackend : IDisposable
 {
     bool HasContent { get; }
 
+    bool IsGpuActive { get; }
+
     bool TryConsumeCapabilities(out VisualizerGpuCapabilities capabilities);
 
     void Render(

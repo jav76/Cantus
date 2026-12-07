@@ -62,7 +62,7 @@ public sealed partial class VisualizerSurface : SKCanvasElement
         Invalidate();
     }
 
-    /// <summary>Schedules GPU surface release (or disposes immediately if detached).</summary>
+    /// <summary>Schedules GPU surface release (or disposes CPU surfaces immediately when detached).</summary>
     internal void Release()
     {
         _hasContent = false;
@@ -78,7 +78,11 @@ public sealed partial class VisualizerSurface : SKCanvasElement
             return;
         }
 
-        _drawable.Dispose();
+        if (!_drawable.IsGpuActive)
+        {
+            _drawable.Dispose();
+        }
+
         _drawable = null;
     }
 

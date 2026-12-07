@@ -121,16 +121,10 @@ public sealed partial class VisualizerView : Grid
         Children.Add(_surface);
     }
 
-    /// <param name="isBroken">True after a failed paint, when the surface must not be asked for anything more.</param>
-    private void ReleaseHost(bool isBroken = false)
+    private void ReleaseHost()
     {
         if (_surface is not null)
         {
-            if (!isBroken)
-            {
-                _surface.Clear();
-            }
-
             _surface.Release();
             Children.Remove(_surface);
             _surface = null;
@@ -216,7 +210,7 @@ public sealed partial class VisualizerView : Grid
             // take the lyrics down with it, so it is given up for good instead.
             _logger.LogError(ex, "The visualizer could not paint and was turned off");
             TurnOffForEveryLayout();
-            ReleaseHost(isBroken: true);
+            ReleaseHost();
             visualizer.SetHost(isRenderingSupported: false, IS_BROWSER);
         }
     }

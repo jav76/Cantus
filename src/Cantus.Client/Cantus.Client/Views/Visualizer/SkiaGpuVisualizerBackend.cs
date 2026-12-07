@@ -31,6 +31,7 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
     private const float SRGB_GAMMA_OFFSET = 0.055f;
     private const float SRGB_GAMMA_SCALE = 1.055f;
     private const float SRGB_GAMMA_EXPONENT = 2.4f;
+    private const int MATRIX_FLOAT_COUNT = 9;
     private const int COLOR_MATRIX_SIZE = 20;
     private const int MATRIX_RED_SCALE = 0;
     private const int MATRIX_GREEN_SCALE = 6;
@@ -62,6 +63,7 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
     private readonly SKPaint _bloomBlurPaint = new();
     private readonly SKPaint _bloomAddPaint = new() { BlendMode = SKBlendMode.Plus };
     private readonly SKPath _path = new();
+    private readonly float[] _invMatrixColMajor = new float[MATRIX_FLOAT_COUNT];
     private readonly float[] _fadeMatrix = new float[COLOR_MATRIX_SIZE];
     private readonly SKColor[] _pairColors = new SKColor[2];
     private readonly SKColor[] _sweepColors = new SKColor[5];
@@ -149,6 +151,8 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
     }
 
     public bool HasContent => _presentImage is not null;
+
+    public bool IsGpuActive => _isGpuSurface;
 
     public bool TryConsumeCapabilities(out VisualizerGpuCapabilities capabilities)
     {
@@ -645,12 +649,23 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
                 SKShaderTileMode.Decal,
                 SKShaderTileMode.Decal,
                 LINEAR_SAMPLING);
-            _feedbackUniforms["uInvMatrix"] = invMatrix;
+            _invMatrixColMajor[0] = invMatrix.ScaleX;
+            _invMatrixColMajor[1] = invMatrix.SkewY;
+            _invMatrixColMajor[2] = invMatrix.Persp0;
+            _invMatrixColMajor[3] = invMatrix.SkewX;
+            _invMatrixColMajor[4] = invMatrix.ScaleY;
+            _invMatrixColMajor[5] = invMatrix.Persp1;
+            _invMatrixColMajor[6] = invMatrix.TransX;
+            _invMatrixColMajor[7] = invMatrix.TransY;
+            _invMatrixColMajor[8] = invMatrix.Persp2;
+
+            _feedbackUniforms["uInvMatrix"] = _invMatrixColMajor;
             _feedbackUniforms["uRetain"] = feedback.Retain;
             _feedbackUniforms["uFloorFade"] = feedback.FloorFade;
             _feedbackChildren["uTrail"] = trailShader;
 
             using SKShader warpShader = feedbackEffect.ToShader(_feedbackUniforms, _feedbackChildren);
+            _feedbackChildren.Reset();
             _shaderFillPaint.Shader = warpShader;
             targetCanvas.DrawRect(0f, 0f, _width, _height, _shaderFillPaint);
             _shaderFillPaint.Shader = null;
@@ -701,6 +716,7 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
                 _kawaseDownChildren["uTex"] = trailShader;
 
                 using SKShader pass1Shader = downEffect.ToShader(_kawaseDownUniforms, _kawaseDownChildren);
+                _kawaseDownChildren.Reset();
                 _shaderFillPaint.Shader = pass1Shader;
                 _bloomHalf.Canvas.DrawRect(0f, 0f, _bloomHalfWidth, _bloomHalfHeight, _shaderFillPaint);
                 _shaderFillPaint.Shader = null;
@@ -727,6 +743,7 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
                     _kawaseDownChildren["uTex"] = halfShader;
 
                     using SKShader pass2Shader = downEffect.ToShader(_kawaseDownUniforms, _kawaseDownChildren);
+                    _kawaseDownChildren.Reset();
                     _shaderFillPaint.Shader = pass2Shader;
                     _bloomQuarter.Canvas.DrawRect(0f, 0f, _bloomQuarterWidth, _bloomQuarterHeight, _shaderFillPaint);
                     _shaderFillPaint.Shader = null;
@@ -745,6 +762,7 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
                     _kawaseUpChildren["uTex"] = quarterShader;
 
                     using SKShader upShader = upEffect.ToShader(_kawaseUpUniforms, _kawaseUpChildren);
+                    _kawaseUpChildren.Reset();
                     _shaderFillPaint.Shader = upShader;
                     _bloomHalf.Canvas.DrawRect(0f, 0f, _bloomHalfWidth, _bloomHalfHeight, _shaderFillPaint);
                     _shaderFillPaint.Shader = null;
@@ -794,6 +812,7 @@ internal sealed class SkiaGpuVisualizerBackend : IVisualizerRenderBackend
             _compositeChildren["uBloom"] = bloomShader ?? sceneShader;
 
             using SKShader compositeShader = compositeEffect.ToShader(_compositeUniforms, _compositeChildren);
+            _compositeChildren.Reset();
             _shaderFillPaint.Shader = compositeShader;
             presentCanvas.DrawRect(0f, 0f, _width, _height, _shaderFillPaint);
             _shaderFillPaint.Shader = null;
