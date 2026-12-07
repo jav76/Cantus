@@ -40,6 +40,9 @@ public sealed class ClientPreferencesTests
         preferences.IsVisualizerEnabled.Should().BeTrue();
         preferences.IsVisualizerOnLyricTracks.Should().BeFalse();
         preferences.VisualizerStyle.Should().Be(VisualizerStyle.Auto);
+        preferences.VisualizerRenderMode.Should().Be(VisualizerRenderMode.Auto);
+        preferences.VisualizerQuality.Should().Be(VisualizerQualityPreference.Auto);
+        preferences.VisualizerFrameRateCap.Should().Be(VisualizerFrameRateCap.Auto);
         preferences.TrackCardMode.Should().Be(TrackCardMode.Pinned);
         preferences.LatencyCompensationMs.Should().Be(DEFAULT_LATENCY_MS);
     }
@@ -372,5 +375,85 @@ public sealed class ClientPreferencesTests
         // Assert
         store.Values[KEY_LATENCY].Should().Be(expected);
         preferences.LatencyCompensationMs.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(VisualizerRenderMode.Auto, "Auto")]
+    [InlineData(VisualizerRenderMode.Hardware, "Hardware")]
+    [InlineData(VisualizerRenderMode.Software, "Software")]
+    public void VisualizerRenderMode_RoundTrips_UnderGpuModeKey(VisualizerRenderMode mode, string storedName)
+    {
+        // Arrange
+        InMemorySettingsStore store = new();
+        ClientPreferences writer = new(store);
+
+        // Act
+        writer.VisualizerRenderMode = mode;
+        ClientPreferences reader = new(store);
+
+        // Assert
+        reader.VisualizerRenderMode.Should().Be(mode);
+        store.Values["cantus_gpu_mode"].Should().Be(storedName);
+    }
+
+    [Theory]
+    [InlineData(VisualizerQualityPreference.Auto, "Auto")]
+    [InlineData(VisualizerQualityPreference.Low, "Low")]
+    [InlineData(VisualizerQualityPreference.Medium, "Medium")]
+    [InlineData(VisualizerQualityPreference.High, "High")]
+    public void VisualizerQuality_RoundTrips_UnderQualityKey(VisualizerQualityPreference quality, string storedName)
+    {
+        // Arrange
+        InMemorySettingsStore store = new();
+        ClientPreferences writer = new(store);
+
+        // Act
+        writer.VisualizerQuality = quality;
+        ClientPreferences reader = new(store);
+
+        // Assert
+        reader.VisualizerQuality.Should().Be(quality);
+        store.Values["cantus_visualizer_quality"].Should().Be(storedName);
+    }
+
+    [Theory]
+    [InlineData(VisualizerFrameRateCap.Auto, "Auto")]
+    [InlineData(VisualizerFrameRateCap.Fps30, "Fps30")]
+    [InlineData(VisualizerFrameRateCap.Fps60, "Fps60")]
+    [InlineData(VisualizerFrameRateCap.Vsync, "Vsync")]
+    public void VisualizerFrameRateCap_RoundTrips_UnderFpsKey(VisualizerFrameRateCap cap, string storedName)
+    {
+        // Arrange
+        InMemorySettingsStore store = new();
+        ClientPreferences writer = new(store);
+
+        // Act
+        writer.VisualizerFrameRateCap = cap;
+        ClientPreferences reader = new(store);
+
+        // Assert
+        reader.VisualizerFrameRateCap.Should().Be(cap);
+        store.Values["cantus_visualizer_fps"].Should().Be(storedName);
+    }
+
+    [Theory]
+    [InlineData("Vulkan")]
+    [InlineData("99")]
+    [InlineData(NON_BOOLEAN_VALUE)]
+    public void VisualizerGpuPreferences_UnknownValues_FallBackToAuto(object stored)
+    {
+        // Arrange
+        InMemorySettingsStore store = new();
+        store.SetValue("cantus_gpu_mode", stored);
+        store.SetValue("cantus_visualizer_quality", stored);
+        store.SetValue("cantus_visualizer_fps", stored);
+
+        // Act
+        ClientPreferences preferences = new(store);
+
+        // Assert
+        preferences.VisualizerRenderMode.Should().Be(VisualizerRenderMode.Auto);
+        preferences.VisualizerQuality.Should().Be(VisualizerQualityPreference.Auto);
+        preferences.VisualizerFrameRateCap.Should().Be(VisualizerFrameRateCap.Auto);
     }
 }

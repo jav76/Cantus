@@ -1,3 +1,4 @@
+using Cantus.Client.Models;
 using Cantus.Client.Services;
 using FluentAssertions;
 using Xunit;
@@ -177,5 +178,103 @@ public sealed class ClientStartupOptionsTests : IDisposable
 
         selection.NeedsSetup.Should().BeFalse();
         ClientStartupOptions.ServerUrl.Should().Be("http://saved.example:5000/hubs/playback");
+    }
+
+    [Theory]
+    [InlineData("auto", VisualizerRenderMode.Auto)]
+    [InlineData("on", VisualizerRenderMode.Hardware)]
+    [InlineData("hardware", VisualizerRenderMode.Hardware)]
+    [InlineData("software", VisualizerRenderMode.Software)]
+    [InlineData("off", VisualizerRenderMode.Software)]
+    public void ApplyGpuModeOverride_ValidValues_AreApplied(string raw, VisualizerRenderMode expected)
+    {
+        StartupOverrideResult result = ClientStartupOptions.ApplyGpuModeOverride(raw, "software");
+
+        result.Should().Be(StartupOverrideResult.Applied);
+        ClientStartupOptions.GpuModeOverride.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ApplyGpuModeOverride_InvalidCli_DoesNotFallThroughToEnvironment()
+    {
+        StartupOverrideResult result = ClientStartupOptions.ApplyGpuModeOverride("vulkan", "on");
+
+        result.Should().Be(StartupOverrideResult.InvalidCommandLine);
+        ClientStartupOptions.GpuModeOverride.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true, null, StartupOverrideResult.Applied, true)]
+    [InlineData(false, "true", StartupOverrideResult.Applied, true)]
+    [InlineData(false, "1", StartupOverrideResult.Applied, true)]
+    [InlineData(false, "false", StartupOverrideResult.Applied, false)]
+    [InlineData(false, null, StartupOverrideResult.None, null)]
+    [InlineData(false, "maybe", StartupOverrideResult.InvalidEnvironmentVariable, null)]
+    public void ApplyGpuGlesOverride_ResolvesCliAndEnvironment(
+        bool cliEnabled,
+        string? envValue,
+        StartupOverrideResult expectedResult,
+        bool? expectedValue)
+    {
+        StartupOverrideResult result = ClientStartupOptions.ApplyGpuGlesOverride(cliEnabled, envValue);
+
+        result.Should().Be(expectedResult);
+        ClientStartupOptions.UseGlesOverride.Should().Be(expectedValue);
+    }
+
+    [Theory]
+    [InlineData("auto", VisualizerQualityPreference.Auto)]
+    [InlineData("low", VisualizerQualityPreference.Low)]
+    [InlineData("medium", VisualizerQualityPreference.Medium)]
+    [InlineData("high", VisualizerQualityPreference.High)]
+    public void ApplyVisualizerQualityOverride_ValidValues_AreApplied(string raw, VisualizerQualityPreference expected)
+    {
+        StartupOverrideResult result = ClientStartupOptions.ApplyVisualizerQualityOverride(null, raw);
+
+        result.Should().Be(StartupOverrideResult.Applied);
+        ClientStartupOptions.VisualizerQualityOverride.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("auto", VisualizerFrameRateCap.Auto)]
+    [InlineData("30", VisualizerFrameRateCap.Fps30)]
+    [InlineData("fps30", VisualizerFrameRateCap.Fps30)]
+    [InlineData("60", VisualizerFrameRateCap.Fps60)]
+    [InlineData("fps60", VisualizerFrameRateCap.Fps60)]
+    [InlineData("vsync", VisualizerFrameRateCap.Vsync)]
+    public void ApplyVisualizerFpsOverride_ValidValues_AreApplied(string raw, VisualizerFrameRateCap expected)
+    {
+        StartupOverrideResult result = ClientStartupOptions.ApplyVisualizerFpsOverride(raw, null);
+
+        result.Should().Be(StartupOverrideResult.Applied);
+        ClientStartupOptions.VisualizerFpsOverride.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ApplyVisualizerOverrides_InvalidValues_ReturnErrorAndLeaveUnset()
+    {
+        ClientStartupOptions.ApplyVisualizerQualityOverride("ultra", null)
+            .Should().Be(StartupOverrideResult.InvalidCommandLine);
+        ClientStartupOptions.ApplyVisualizerFpsOverride(null, "144")
+            .Should().Be(StartupOverrideResult.InvalidEnvironmentVariable);
+
+        ClientStartupOptions.VisualizerQualityOverride.Should().BeNull();
+        ClientStartupOptions.VisualizerFpsOverride.Should().BeNull();
+    }
+
+    [Fact]
+    public void ResetForTesting_ClearsAllGpuAndVisualizerOverrides()
+    {
+        ClientStartupOptions.ApplyGpuModeOverride("on", null);
+        ClientStartupOptions.ApplyGpuGlesOverride(true, null);
+        ClientStartupOptions.ApplyVisualizerQualityOverride("high", null);
+        ClientStartupOptions.ApplyVisualizerFpsOverride("vsync", null);
+
+        ClientStartupOptions.ResetForTesting();
+
+        ClientStartupOptions.GpuModeOverride.Should().BeNull();
+        ClientStartupOptions.UseGlesOverride.Should().BeNull();
+        ClientStartupOptions.VisualizerQualityOverride.Should().BeNull();
+        ClientStartupOptions.VisualizerFpsOverride.Should().BeNull();
     }
 }

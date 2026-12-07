@@ -6,9 +6,11 @@ using Cantus.Client.Services;
 using Cantus.Client.Services.Audio;
 using Cantus.Client.ViewModels;
 using Cantus.Client.Views;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
 
 namespace Cantus.Client;
@@ -29,6 +31,12 @@ public sealed partial class MainPage : Page
 
     public TrackCardViewModel TrackCard => ViewModel.TrackCard;
 
+    private readonly DispatcherTimer _visibilityChecker = new() { Interval = TimeSpan.FromSeconds(2) };
+    private bool _isPageLoaded;
+    private bool _isHostVisible = true;
+    private bool _isRenderLoopHooked;
+    private bool _isFrameQueued;
+
     public MainPage()
     {
         SignalRPlaybackClient client = new(ClientStartupOptions.ServerUrl);
@@ -43,15 +51,21 @@ public sealed partial class MainPage : Page
             lookupClient: lookupClient,
             audioLevelSources: new PlatformAudioLevelSourceProvider(client),
             localPlayback: localPlayback);
-        this.InitializeComponent();
+        InitializeComponent();
         MobileTabSwipe.Attach(MobileTabContent, ViewModel.Layout);
         OpenPairLink();
 
-        this.Loaded += async (s, e) =>
+        Loaded += async (s, e) =>
         {
-            if (this.ActualWidth > 0 && this.ActualHeight > 0)
+            _isPageLoaded = true;
+            _isHostVisible = WasmInterop.IsDocumentVisible();
+            ViewModel.NeedsHighRateTicksChanged += OnNeedsHighRateTicksChanged;
+            ViewModel.SetRenderLoopMode(usesExternalRenderLoop: true, isVisible: _isHostVisible);
+            SyncRenderLoopSubscription();
+
+            if (ActualWidth > 0 && ActualHeight > 0)
             {
-                ViewModel.Layout.UpdateDimensions(this.ActualWidth, this.ActualHeight);
+                ViewModel.Layout.UpdateDimensions(ActualWidth, ActualHeight);
             }
 #if !__WASM__
             await LocalServerManager.ForThisApp.WhenStartedAsync();
@@ -63,17 +77,27 @@ public sealed partial class MainPage : Page
             await OpenConnectLinkAsync();
         };
 
-        ViewModel.ActiveLineChanged += OnActiveLineChanged;
-        this.KeyDown += OnPageKeyDown;
+        Unloaded += (s, e) =>
+        {
+            _isPageLoaded = false;
+            ViewModel.NeedsHighRateTicksChanged -= OnNeedsHighRateTicksChanged;
+            SyncRenderLoopSubscription();
+            _isFrameQueued = false;
+            ViewModel.SetRenderLoopMode(usesExternalRenderLoop: false, isVisible: _isHostVisible);
+            _visibilityChecker.Stop();
+        };
 
-        DispatcherTimer visibilityChecker = new() { Interval = TimeSpan.FromSeconds(2) };
-        bool lastVisibility = true;
-        visibilityChecker.Tick += async (s, e) =>
+        ViewModel.ActiveLineChanged += OnActiveLineChanged;
+        KeyDown += OnPageKeyDown;
+
+        _visibilityChecker.Tick += async (s, e) =>
         {
             bool currentVis = WasmInterop.IsDocumentVisible();
-            if (currentVis != lastVisibility)
+            if (currentVis != _isHostVisible)
             {
-                lastVisibility = currentVis;
+                _isHostVisible = currentVis;
+                ViewModel.SetRenderLoopMode(usesExternalRenderLoop: _isPageLoaded, isVisible: currentVis);
+                SyncRenderLoopSubscription();
                 await ViewModel.ReportVisibilityAsync(currentVis);
                 if (currentVis)
                 {
@@ -81,17 +105,70 @@ public sealed partial class MainPage : Page
                 }
             }
         };
-        visibilityChecker.Start();
+        _visibilityChecker.Start();
 
-        this.PointerPressed += async (s, e) =>
+        PointerPressed += async (s, e) =>
         {
-            if (!lastVisibility)
+            if (!_isHostVisible)
             {
-                lastVisibility = true;
+                _isHostVisible = true;
+                ViewModel.SetRenderLoopMode(usesExternalRenderLoop: _isPageLoaded, isVisible: true);
+                SyncRenderLoopSubscription();
                 await ViewModel.ReportVisibilityAsync(true);
                 await ViewModel.RefreshPlaybackAsync();
             }
         };
+    }
+
+    private void OnNeedsHighRateTicksChanged(object? sender, bool needsHighRateTicks)
+    {
+        SyncRenderLoopSubscription();
+    }
+
+    private void OnCompositionTargetRendering(object? sender, object e)
+    {
+        if (_isFrameQueued || !_isPageLoaded || !_isHostVisible)
+        {
+            return;
+        }
+
+        _isFrameQueued = true;
+        if (!DispatcherQueue.TryEnqueue(
+                Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                DispatchRenderFrame))
+        {
+            _isFrameQueued = false;
+        }
+    }
+
+    private void DispatchRenderFrame()
+    {
+        _isFrameQueued = false;
+        if (!_isPageLoaded || !_isHostVisible || !ViewModel.NeedsHighRateTicks)
+        {
+            return;
+        }
+
+        ViewModel.OnRenderFrame(Environment.TickCount64);
+    }
+
+    private void SyncRenderLoopSubscription()
+    {
+        bool shouldHook = _isPageLoaded && _isHostVisible && ViewModel.NeedsHighRateTicks;
+        if (shouldHook == _isRenderLoopHooked)
+        {
+            return;
+        }
+
+        _isRenderLoopHooked = shouldHook;
+        if (shouldHook)
+        {
+            CompositionTarget.Rendering += OnCompositionTargetRendering;
+        }
+        else
+        {
+            CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        }
     }
 
     /// <summary>

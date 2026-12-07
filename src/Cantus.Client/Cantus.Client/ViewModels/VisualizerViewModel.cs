@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Cantus.Client.Models;
 using Cantus.Client.Services;
@@ -38,12 +40,33 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     /// </summary>
     public const long VIEWPORT_SETTLE_MS = 150;
 
+    /// <summary>Minimum interval between formatted HUD summary updates (~4 Hz).</summary>
+    public const long HUD_UPDATE_INTERVAL_MS = 250;
+
     private const long MAX_DELTA_MS = 100;
+    private const long VSYNC_JITTER_TOLERANCE_MS = 4;
 
     // Below half a pixel a size change cannot alter the picture.
     private const double VIEWPORT_TOLERANCE = 0.5;
+    private const double DPI_TOLERANCE = 0.01;
     private const long NEVER = long.MinValue;
     private const float MILLISECONDS_PER_SECOND = 1000f;
+
+    public static IReadOnlyList<VisualizerQualityPreference> AvailableQualityPreferences { get; } =
+    [
+        VisualizerQualityPreference.Auto,
+        VisualizerQualityPreference.High,
+        VisualizerQualityPreference.Medium,
+        VisualizerQualityPreference.Low,
+    ];
+
+    public static IReadOnlyList<VisualizerFrameRateCap> AvailableFrameRateCaps { get; } =
+    [
+        VisualizerFrameRateCap.Auto,
+        VisualizerFrameRateCap.Fps60,
+        VisualizerFrameRateCap.Fps30,
+        VisualizerFrameRateCap.Vsync,
+    ];
 
     private static readonly VisualizerStyle[] STYLE_ORDER = Enum.GetValues<VisualizerStyle>();
 
@@ -57,8 +80,13 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     private VisualizerPalette _palette = VisualizerPalette.From(ColorPalette.MidnightViolet);
     private VisualizerStyle _style;
     private VisualizerState _state = VisualizerState.Off;
+    private VisualizerGpuCapabilities _capabilities = VisualizerGpuCapabilities.Unknown;
+    private VisualizerFrameTelemetry _telemetry = VisualizerFrameTelemetry.Empty;
     private string _hintText = string.Empty;
     private string _sourceName;
+    private string _gpuSummary = "None";
+    private string _frameMetricsSummary = "0.0 fps | 0.0 ms avg (0.0 ms p95) | 0.0 ms CPU";
+    private string _renderResolutionSummary = string.Empty;
     private string? _trackId;
     private bool _isEnabled;
     private bool _isEligible;
@@ -67,23 +95,28 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     private bool _isDisplay;
     private bool _isCanvasActive;
     private bool _canPickSource;
+    private bool _softwareFallbackTriggered;
     private double _viewportWidth;
     private double _viewportHeight;
+    private double _dpiScale = VisualizerQuality.MIN_DPI_SCALE;
     private double _pendingViewportWidth;
     private double _pendingViewportHeight;
+    private double _pendingDpiScale = VisualizerQuality.MIN_DPI_SCALE;
     private long _viewportChangedMs;
     private bool _hasPendingViewport;
 
     private AudioEvents _events;
     private float _flowDelta;
     private float _spinDelta;
-    private long _frameSerial;
+    private long _feedFrameSerial;
+    private long _outputFrameSerial;
     private long _nowMs = NEVER;
     private long _lastFrameMs = NEVER;
     private long _nextFrameMs = NEVER;
     private long _lastLiveMs = NEVER;
     private long _restSinceMs = NEVER;
     private long _paintedFrameMs = NEVER;
+    private long _lastHudUpdateMs = NEVER;
     private bool _isCleared = true;
     private bool _isExtractorIdle = true;
 
@@ -94,10 +127,10 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
         _logger = logger ?? NullLogger.Instance;
         _style = preferences.VisualizerStyle;
         _sourceName = feed.SelectedSource.GetDisplayName();
-        _frameSerial = feed.FrameSerial;
+        _feedFrameSerial = feed.FrameSerial;
         _director.Start(_style, trackId: null);
         ApplySourceInterval();
-        RebuildQuality();
+        ConfigureGovernor();
         _feed.PropertyChanged += OnFeedPropertyChanged;
     }
 
@@ -105,6 +138,12 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
 
     /// <summary>Raised when <see cref="DrawList"/> holds a new frame to paint.</summary>
     public event EventHandler? FrameReady;
+
+    /// <summary>Raised when GPU rendering hits its floor and <see cref="RenderMode"/> is <see cref="VisualizerRenderMode.Auto"/>.</summary>
+    public event EventHandler? SoftwareFallbackRequested;
+
+    /// <summary>Raised when render mode, quality preference, or frame-rate cap changes.</summary>
+    public event EventHandler? SettingsChanged;
 
     /// <summary>
     /// Whether the listener wants the visualizer on any kind of track; <see cref="SetStage"/> says whether it
@@ -151,6 +190,132 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Effective render mode, with CLI/environment startup overrides winning over saved preferences.</summary>
+    public VisualizerRenderMode RenderMode
+    {
+        get => ClientStartupOptions.GpuModeOverride ?? _preferences.VisualizerRenderMode;
+        set
+        {
+            if (ClientStartupOptions.GpuModeOverride is not null
+                || _preferences.VisualizerRenderMode == value)
+            {
+                return;
+            }
+
+            _preferences.VisualizerRenderMode = value;
+            ConfigureGovernor();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsHardwareAccelerationEnabled));
+            OnPropertyChanged(nameof(RequiresRestartForHardware));
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Whether hardware GPU acceleration is enabled (toggles between <see cref="VisualizerRenderMode.Auto"/> and <see cref="VisualizerRenderMode.Software"/>).</summary>
+    public bool IsHardwareAccelerationEnabled
+    {
+        get => RenderMode != VisualizerRenderMode.Software;
+        set => RenderMode = value ? VisualizerRenderMode.Auto : VisualizerRenderMode.Software;
+    }
+
+    /// <summary>True when <see cref="RenderMode"/> is locked by a startup flag or environment variable.</summary>
+    public bool IsRenderModeLockedByStartup => ClientStartupOptions.GpuModeOverride is not null;
+
+    /// <summary>True when <see cref="QualityPreference"/> is locked by a startup flag or environment variable.</summary>
+    public bool IsQualityLockedByStartup => ClientStartupOptions.VisualizerQualityOverride is not null;
+
+    /// <summary>True when <see cref="FrameRateCap"/> is locked by a startup flag or environment variable.</summary>
+    public bool IsFrameRateLockedByStartup => ClientStartupOptions.VisualizerFpsOverride is not null;
+
+    /// <summary>Concise notice listing active startup override flags, or empty when none are locked.</summary>
+    public string StartupOverrideNotice
+    {
+        get
+        {
+            List<string> flags = new();
+            if (IsRenderModeLockedByStartup)
+            {
+                flags.Add("--gpu");
+            }
+
+            if (IsQualityLockedByStartup)
+            {
+                flags.Add("--visualizer-quality");
+            }
+
+            if (IsFrameRateLockedByStartup)
+            {
+                flags.Add("--visualizer-fps");
+            }
+
+            if (flags.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            string label = flags.Count == 1 ? "flag" : "flags";
+            return $"Locked by startup {label} ({string.Join(", ", flags)})";
+        }
+    }
+
+    /// <summary>True when hardware rendering is desired but the host disabled GPU acceleration at startup.</summary>
+    public bool RequiresRestartForHardware =>
+        RenderMode != VisualizerRenderMode.Software
+        && !_capabilities.IsHardwareAccelerated
+        && !string.IsNullOrEmpty(_capabilities.FallbackReason)
+        && _capabilities.FallbackReason.Contains(
+            "disabled in host configuration",
+            StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Effective quality preference, with CLI/environment startup overrides winning over saved preferences.</summary>
+    public VisualizerQualityPreference QualityPreference
+    {
+        get => ClientStartupOptions.VisualizerQualityOverride ?? _preferences.VisualizerQuality;
+        set
+        {
+            if (ClientStartupOptions.VisualizerQualityOverride is not null
+                || _preferences.VisualizerQuality == value)
+            {
+                return;
+            }
+
+            _preferences.VisualizerQuality = value;
+            ConfigureGovernor();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(QualityPresetDescription));
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Human-readable summary of the active <see cref="QualityPreference"/> preset.</summary>
+    public string QualityPresetDescription => QualityPreference switch
+    {
+        VisualizerQualityPreference.Auto => "Adapts automatically to hold 60 fps.",
+        VisualizerQualityPreference.High => "Full resolution, 2-pass bloom, deep trails, peak detail.",
+        VisualizerQualityPreference.Medium => "Balanced resolution, 1-pass bloom, medium trails.",
+        VisualizerQualityPreference.Low => "Lowest GPU/CPU load, no bloom, short trails.",
+        _ => string.Empty,
+    };
+
+    /// <summary>Effective frame-rate cap, with CLI/environment startup overrides winning over saved preferences.</summary>
+    public VisualizerFrameRateCap FrameRateCap
+    {
+        get => ClientStartupOptions.VisualizerFpsOverride ?? _preferences.VisualizerFrameRateCap;
+        set
+        {
+            if (ClientStartupOptions.VisualizerFpsOverride is not null
+                || _preferences.VisualizerFrameRateCap == value)
+            {
+                return;
+            }
+
+            _preferences.VisualizerFrameRateCap = value;
+            ConfigureGovernor();
+            OnPropertyChanged();
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     /// <summary>The scene being drawn: the picked one, or the one Auto is on.</summary>
     public VisualizerScene ActiveScene => _director.Scene;
 
@@ -191,6 +356,9 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
             OnPropertyChanged();
         }
     }
+
+    /// <summary>True while the visualizer has an active picture or live audio requiring frame ticks.</summary>
+    public bool NeedsFrameTicks => !_isCleared || (IsActive && _feed.IsLive && _feed.IsPlaying);
 
     /// <summary>The name of the source the levels come from, for the caption.</summary>
     public string SourceName
@@ -247,6 +415,19 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
 
     public VisualizerQuality Quality { get; private set; }
 
+    public VisualizerGpuCapabilities Capabilities => _capabilities;
+
+    public VisualizerFrameTelemetry Telemetry => _telemetry;
+
+    public string GpuSummary => _gpuSummary;
+
+    public string FrameMetricsSummary => _frameMetricsSummary;
+
+    public string RenderResolutionSummary => _renderResolutionSummary;
+
+    /// <summary>Monotonic serial incremented for each frame raised via <see cref="FrameReady"/>.</summary>
+    public long FrameSerial => _outputFrameSerial;
+
     /// <summary>True when the frame to paint is the cleared picture: every surface goes transparent.</summary>
     public bool IsResting { get; private set; }
 
@@ -292,7 +473,7 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
 
     /// <summary>Told by the view what it can do on this head. A call that changes nothing does nothing.</summary>
     /// <param name="isRenderingSupported">False when this head has no way to paint the visualizer.</param>
-    /// <param name="isBrowser">True in the browser, which starts at a lower quality.</param>
+    /// <param name="isBrowser">True in the browser, which starts at a lower quality when software-rendered.</param>
     public void SetHost(bool isRenderingSupported, bool isBrowser)
     {
         if (_isRenderingSupported == isRenderingSupported && _isBrowser == isBrowser)
@@ -311,6 +492,24 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
 
         RefreshDemand();
         RefreshState();
+    }
+
+    /// <summary>
+    /// Records the capabilities reported by the active rendering surface and reconfigures
+    /// the quality governor accordingly.
+    /// </summary>
+    public void ReportCapabilities(VisualizerGpuCapabilities capabilities)
+    {
+        if (_capabilities == capabilities)
+        {
+            return;
+        }
+
+        _capabilities = capabilities;
+        _softwareFallbackTriggered = false;
+        ConfigureGovernor();
+        OnPropertyChanged(nameof(Capabilities));
+        OnPropertyChanged(nameof(RequiresRestartForHardware));
     }
 
     /// <summary>
@@ -337,12 +536,24 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     /// </summary>
     /// <param name="isSettled">True when the caller has no picture of the old size to keep, so the size counts at once.</param>
     public void SetViewport(double width, double height, bool isSettled = false)
+        => SetViewport(width, height, _pendingDpiScale, isSettled);
+
+    /// <summary>
+    /// The logical size and DPI scale of the element the picture is stretched over.
+    /// </summary>
+    public void SetViewport(double width, double height, double dpiScale, bool isSettled = false)
     {
+        double normalizedDpi = double.IsFinite(dpiScale)
+            ? Math.Clamp(dpiScale, VisualizerQuality.MIN_DPI_SCALE, VisualizerQuality.MAX_DPI_SCALE)
+            : VisualizerQuality.MIN_DPI_SCALE;
+
         if (Math.Abs(width - _pendingViewportWidth) >= VIEWPORT_TOLERANCE
-            || Math.Abs(height - _pendingViewportHeight) >= VIEWPORT_TOLERANCE)
+            || Math.Abs(height - _pendingViewportHeight) >= VIEWPORT_TOLERANCE
+            || Math.Abs(normalizedDpi - _pendingDpiScale) >= DPI_TOLERANCE)
         {
             _pendingViewportWidth = width;
             _pendingViewportHeight = height;
+            _pendingDpiScale = normalizedDpi;
             _viewportChangedMs = _nowMs;
             _hasPendingViewport = true;
         }
@@ -357,15 +568,29 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     public void ReportPaint(double milliseconds)
     {
         _paintedFrameMs = FrameTimeMs;
-        if (IsResting)
-        {
-            return;
-        }
-
-        if (_governor.ReportPaint(milliseconds, FrameTimeMs))
+        if (!IsResting && _governor.ReportPaint(milliseconds, FrameTimeMs))
         {
             OnGovernorChanged();
+            EvaluateSoftwareFallback();
         }
+
+        UpdateTelemetryAndHud(forceHudUpdate: false, nowMs: FrameTimeMs);
+    }
+
+    /// <summary>
+    /// Records CPU submission duration and actual presented frame-to-frame interval for GPU/vsync telemetry.
+    /// </summary>
+    public void ReportFramePresented(double submitMs, double presentedIntervalMs, long? nowMs = null)
+    {
+        long timestamp = nowMs ?? (_nowMs != NEVER ? _nowMs : FrameTimeMs);
+        _paintedFrameMs = FrameTimeMs;
+        if (!IsResting && _governor.ReportFramePresented(submitMs, presentedIntervalMs, timestamp))
+        {
+            OnGovernorChanged();
+            EvaluateSoftwareFallback();
+        }
+
+        UpdateTelemetryAndHud(forceHudUpdate: false, nowMs: timestamp);
     }
 
     /// <summary>One tick of the playback clock, after the feed has advanced.</summary>
@@ -388,9 +613,9 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
             ApplyViewport();
         }
 
-        if (_feed.FrameSerial != _frameSerial)
+        if (_feed.FrameSerial != _feedFrameSerial)
         {
-            _frameSerial = _feed.FrameSerial;
+            _feedFrameSerial = _feed.FrameSerial;
             _extractor.PushFrame(_feed.Bands, nowMs);
         }
 
@@ -430,17 +655,24 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
 
         long interval = _governor.FrameIntervalMs;
         bool isFirstFrame = _lastFrameMs == NEVER;
-        if (!isFirstFrame && nowMs < _nextFrameMs)
+        long jitterTolerance = interval > 0 && interval <= VisualizerQualityGovernor.BASE_INTERVAL_MS
+            ? VSYNC_JITTER_TOLERANCE_MS
+            : 0;
+        if (!isFirstFrame && nowMs + jitterTolerance < _nextFrameMs)
         {
             return;
         }
 
-        float deltaSeconds = (isFirstFrame ? interval : Math.Min(nowMs - _lastFrameMs, MAX_DELTA_MS))
+        float deltaSeconds = (isFirstFrame
+                ? (interval > 0 ? interval : VisualizerQualityGovernor.BASE_INTERVAL_MS)
+                : Math.Min(nowMs - _lastFrameMs, MAX_DELTA_MS))
             / MILLISECONDS_PER_SECOND;
 
         // Frames are due on a fixed grid, not one interval after the last one: on a 16 ms clock
-        // a 33 ms interval would otherwise only ever be met by every third tick.
-        bool isOnGrid = !isFirstFrame && nowMs - _nextFrameMs < interval;
+        // a 33 ms interval would otherwise only ever be met by every third tick. When an early
+        // 60 Hz vsync jitter tick is accepted within jitterTolerance, re-anchor the grid to nowMs
+        // so the next 60 Hz tick is not pushed >16 ms away.
+        bool isOnGrid = interval > 0 && !isFirstFrame && nowMs >= _nextFrameMs && nowMs - _nextFrameMs < interval;
         _nextFrameMs = isOnGrid ? _nextFrameMs + interval : nowMs + interval;
         _lastFrameMs = nowMs;
 
@@ -488,6 +720,7 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
             DrawList);
         ResetAccumulators();
         FrameTimeMs = nowMs;
+        _outputFrameSerial++;
         FrameReady?.Invoke(this, EventArgs.Empty);
     }
 
@@ -497,7 +730,7 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     /// </summary>
     private void GoIdle(long nowMs)
     {
-        _frameSerial = _feed.FrameSerial;
+        _feedFrameSerial = _feed.FrameSerial;
         ClearPicture(nowMs);
         if (_isExtractorIdle)
         {
@@ -531,6 +764,7 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
         DrawList.Clear();
         DrawList.Feedback = FeedbackTransform.Identity;
         FrameTimeMs = nowMs;
+        _outputFrameSerial++;
         FrameReady?.Invoke(this, EventArgs.Empty);
     }
 
@@ -553,19 +787,47 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
 
     private void ConfigureGovernor()
     {
-        _governor.Configure(_isBrowser, _isDisplay);
+        bool isHardware = _capabilities.IsHardwareAccelerated && RenderMode != VisualizerRenderMode.Software;
+        _softwareFallbackTriggered = false;
+        _governor.Configure(
+            _isBrowser,
+            _isDisplay,
+            isHardware,
+            _capabilities.MaxSampleCount,
+            QualityPreference,
+            FrameRateCap);
         RebuildQuality();
+        UpdateTelemetryAndHud(forceHudUpdate: true, nowMs: _nowMs);
     }
 
     private void OnGovernorChanged()
     {
         RebuildQuality();
         _logger.LogInformation(
-            "Visualizer quality {Tier} at {IntervalMs} ms, too slow {IsTooSlow}",
+            "Visualizer quality {Tier} at {IntervalMs} ms, MSAA {SampleCount}, bloom {BloomPasses}, submit {SubmitMs:F2} ms, median presented {PresentedMs:F2} ms, too slow {IsTooSlow}",
             _governor.Tier,
             _governor.FrameIntervalMs,
+            _governor.SampleCount,
+            _governor.BloomPasses,
+            _governor.LastChangeMeanSubmitMs,
+            _governor.LastChangeMedianPresentedMs,
             _governor.IsTooSlow);
         RefreshState();
+        UpdateTelemetryAndHud(forceHudUpdate: true, nowMs: _nowMs);
+    }
+
+    private void EvaluateSoftwareFallback()
+    {
+        if (!_governor.ShouldFallbackToSoftware
+            || _softwareFallbackTriggered
+            || RenderMode != VisualizerRenderMode.Auto)
+        {
+            return;
+        }
+
+        _softwareFallbackTriggered = true;
+        _logger.LogWarning("Visualizer GPU budget exceeded; requesting software fallback");
+        SoftwareFallbackRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void ApplySourceInterval()
@@ -576,20 +838,160 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
         _hasPendingViewport = false;
         _viewportWidth = _pendingViewportWidth;
         _viewportHeight = _pendingViewportHeight;
+        _dpiScale = _pendingDpiScale;
         RebuildQuality();
+        UpdateTelemetryAndHud(forceHudUpdate: true, nowMs: _nowMs);
     }
 
     private void RebuildQuality()
     {
         VisualizerTier tier = _governor.Tier;
-        (int width, int height) = VisualizerQuality.GetBufferSize(_viewportWidth, _viewportHeight, tier);
+        bool isHardware = _governor.IsHardwareAccelerated;
+        int maxTextureSize = _capabilities.MaxTextureSize > 0
+            ? _capabilities.MaxTextureSize
+            : VisualizerQuality.DEFAULT_MAX_TEXTURE_SIZE;
+        (int width, int height) = VisualizerQuality.GetBufferSize(
+            _viewportWidth,
+            _viewportHeight,
+            _dpiScale,
+            tier,
+            isHardware,
+            maxTextureSize,
+            _isBrowser);
+        double effectiveDpi = isHardware
+            ? VisualizerQuality.NormalizeDpiScale(_dpiScale, tier, _isBrowser)
+            : VisualizerQuality.MIN_DPI_SCALE;
+        int bloomPasses = _governor.BloomPasses;
+        bool hasBloom = isHardware ? bloomPasses > 0 : tier == VisualizerTier.High && !_isBrowser;
+        bool usesLinearF16 = isHardware && _capabilities.SupportsFloat16;
+
         Quality = new VisualizerQuality(
             tier,
             width,
             height,
-            HasBloom: tier == VisualizerTier.High && !_isBrowser,
-            UseNearestUpscale: _governor.UseNearestUpscale,
-            IsDetailed: tier == VisualizerTier.High);
+            hasBloom,
+            _governor.UseNearestUpscale,
+            IsDetailed: tier == VisualizerTier.High,
+            DpiScale: effectiveDpi,
+            SampleCount: _governor.SampleCount,
+            BloomPasses: bloomPasses,
+            UsesLinearF16: usesLinearF16,
+            IsHardwareAccelerated: isHardware);
+    }
+
+    private void UpdateTelemetryAndHud(bool forceHudUpdate, long nowMs)
+    {
+        double submitMs = _governor.MeanPaintMs;
+        double meanFrameMs = _governor.MeanPresentedMs > 0 ? _governor.MeanPresentedMs : submitMs;
+        VisualizerFrameTelemetry nextTelemetry = new(
+            _capabilities.Backend,
+            _governor.CurrentFps,
+            meanFrameMs,
+            _governor.P95PresentedMs,
+            submitMs,
+            Quality.Width,
+            Quality.Height,
+            Quality.DpiScale,
+            Quality.SampleCount,
+            Quality.UsesLinearF16,
+            Quality.Tier,
+            _governor.FrameIntervalMs,
+            Quality.IsHardwareAccelerated,
+            _capabilities.FallbackReason);
+
+        bool canRefreshHud = forceHudUpdate
+            || _lastHudUpdateMs == NEVER
+            || (nowMs != NEVER && nowMs - _lastHudUpdateMs >= HUD_UPDATE_INTERVAL_MS);
+
+        _telemetry = nextTelemetry;
+        if (!canRefreshHud)
+        {
+            return;
+        }
+
+        if (nowMs != NEVER)
+        {
+            _lastHudUpdateMs = nowMs;
+        }
+
+        OnPropertyChanged(nameof(Telemetry));
+
+        string gpuSummary = FormatGpuSummary();
+        if (_gpuSummary != gpuSummary)
+        {
+            _gpuSummary = gpuSummary;
+            OnPropertyChanged(nameof(GpuSummary));
+        }
+
+        string frameSummary = FormatFrameMetricsSummary();
+        if (_frameMetricsSummary != frameSummary)
+        {
+            _frameMetricsSummary = frameSummary;
+            OnPropertyChanged(nameof(FrameMetricsSummary));
+        }
+
+        string resolutionSummary = FormatRenderResolutionSummary();
+        if (_renderResolutionSummary != resolutionSummary)
+        {
+            _renderResolutionSummary = resolutionSummary;
+            OnPropertyChanged(nameof(RenderResolutionSummary));
+        }
+    }
+
+    private string FormatGpuSummary()
+    {
+        if (_capabilities.Backend == VisualizerBackendKind.None)
+        {
+            return "None";
+        }
+
+        string backendName = _capabilities.Backend.GetDisplayName();
+        if (!string.IsNullOrEmpty(_capabilities.FallbackReason))
+        {
+            return $"{backendName} (Fallback: {_capabilities.FallbackReason})";
+        }
+
+        if (!string.IsNullOrWhiteSpace(_capabilities.DeviceName))
+        {
+            return $"{backendName} ({_capabilities.DeviceName})";
+        }
+
+        return _capabilities.IsHardwareAccelerated ? $"{backendName} (HW)" : $"{backendName} (SW)";
+    }
+
+    private string FormatFrameMetricsSummary() => string.Format(
+        CultureInfo.InvariantCulture,
+        "{0:F1} fps | {1:F1} ms avg ({2:F1} ms p95) | {3:F1} ms CPU",
+        _telemetry.Fps,
+        _telemetry.MeanFrameMs,
+        _telemetry.P95FrameMs,
+        _telemetry.SubmitMs);
+
+    private string FormatRenderResolutionSummary()
+    {
+        if (Quality.IsHardwareAccelerated)
+        {
+            string format = Quality.UsesLinearF16 ? "F16" : "RGBA8";
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}x{1} @ {2:F2}x | {3} | {4}x MSAA | Bloom {5}x | {6}",
+                Quality.Width,
+                Quality.Height,
+                Quality.DpiScale,
+                Quality.Tier,
+                Quality.SampleCount,
+                Quality.BloomPasses,
+                format);
+        }
+
+        string bloomSuffix = Quality.HasBloom ? " | Bloom" : string.Empty;
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "{0}x{1} | {2} | SW{3}",
+            Quality.Width,
+            Quality.Height,
+            Quality.Tier,
+            bloomSuffix);
     }
 
     private void OnFeedPropertyChanged(object? sender, PropertyChangedEventArgs e)

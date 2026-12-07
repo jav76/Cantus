@@ -11,6 +11,7 @@ using Xunit;
 
 namespace Cantus.Client.Tests.ViewModels;
 
+[Collection(StaticClientStateCollection.NAME)]
 public sealed class VisualizerViewModelTests
 {
     private const long START_MS = 10_000;

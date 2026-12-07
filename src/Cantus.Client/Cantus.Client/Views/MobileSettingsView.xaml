@@ -132,6 +132,16 @@
                                    Foreground="{x:Bind Theme.TextMutedBrush, Mode=OneWay}" />
                     </StackPanel>
 
+                    <!-- Visualizer Settings -->
+                    <StackPanel Spacing="14" Visibility="{x:Bind GetVisualizerSectionVisibility(Visualizer.IsRenderingSupported), Mode=OneWay, FallbackValue=Collapsed}">
+                        <Border Style="{StaticResource CantusHairlineStyle}" />
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="Visualizer" Style="{StaticResource CantusSectionLabelStyle}" />
+                            <views:VisualizerSettingsPanel Visualizer="{x:Bind Visualizer, Mode=OneWay}"
+                                                           Theme="{x:Bind Theme, Mode=OneWay}" />
+                        </StackPanel>
+                    </StackPanel>
+
                     <!-- Paired Display -->
                     <StackPanel Spacing="14" Visibility="{x:Bind Pairing.DisplayInfoVisibility, Mode=OneWay}">
                         <Border Style="{StaticResource CantusHairlineStyle}" />

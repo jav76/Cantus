@@ -48,6 +48,15 @@ public interface IClientPreferences
     /// <summary>The visualizer style. Auto by default.</summary>
     VisualizerStyle VisualizerStyle { get; set; }
 
+    /// <summary>Whether the visualizer uses GPU hardware acceleration automatically, forces hardware, or forces software.</summary>
+    VisualizerRenderMode VisualizerRenderMode { get; set; }
+
+    /// <summary>The visualizer quality preference. Auto by default.</summary>
+    VisualizerQualityPreference VisualizerQuality { get; set; }
+
+    /// <summary>The visualizer frame-rate cap. Auto by default.</summary>
+    VisualizerFrameRateCap VisualizerFrameRateCap { get; set; }
+
     /// <summary>Whether the Track card is pinned or set to Auto-hide. Pinned by default.</summary>
     TrackCardMode TrackCardMode { get; set; }
 

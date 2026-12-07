@@ -92,5 +92,6 @@
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-browserwasm'">
     <EmbeddedResource Include="WasmScripts\AppManifest.js" />
+    <EmbeddedResource Include="WasmScripts\visualizer-webgl.js" />
   </ItemGroup>
 </Project>
