@@ -1,5 +1,6 @@
 #if HAS_UNO && !__WASM__
 using System;
+using System.Collections.Generic;
 using Cantus.Client.Models;
 using Cantus.Client.ViewModels;
 using SkiaSharp;
@@ -8,9 +9,9 @@ namespace Cantus.Client.Views;
 
 /// <summary>
 /// Zero-allocation Skia primitive renderer shared between <see cref="DirectGpuSkiaVisualizerRenderer"/>
-/// and <see cref="SkiaGpuVisualizerBackend"/>. Batches rectangular bar primitives via
-/// <see cref="SKCanvas.DrawVertices"/>, caches the angular sweep gradient by ramp key, and applies a
-/// physical-pixel minimum stroke floor.
+/// and <see cref="SkiaGpuVisualizerBackend"/>. Batches rectangular bar primitives and annular arc
+/// primitives via <see cref="SKCanvas.DrawVertices"/>, caches the angular sweep gradient by ramp key,
+/// and applies a physical-pixel minimum stroke floor.
 /// </summary>
 internal sealed class SkiaPrimitiveDrawer : IDisposable
 {
@@ -30,6 +31,8 @@ internal sealed class SkiaPrimitiveDrawer : IDisposable
     private static readonly float[] SWEEP_POSITIONS = [0f, 0.25f, 0.5f, 0.75f, 1f];
 
     private readonly VisualizerShaders _shaders = VisualizerShaders.Instance;
+    private readonly SkiaArcMeshBuilder _arcMeshBuilder = new();
+    private readonly List<SKVertices> _transientArcChunks = new();
     private readonly SKPaint _shapePaint = new() { IsAntialias = true, BlendMode = SKBlendMode.Plus };
     private readonly SKPaint _batchPaint = new() { Color = SKColors.White, BlendMode = SKBlendMode.Plus };
     private readonly SKPath _path = new();
@@ -38,6 +41,7 @@ internal sealed class SkiaPrimitiveDrawer : IDisposable
     private readonly SKPoint[] _batchVertices = new SKPoint[MAX_BATCH_VERTICES];
     private readonly SKColor[] _batchColors = new SKColor[MAX_BATCH_VERTICES];
     private readonly ushort[] _batchIndices = new ushort[MAX_BATCH_INDICES];
+    private readonly SKShader?[] _alphaModulateShaders = new SKShader?[byte.MaxValue + 1];
     private readonly SKRuntimeEffectUniforms? _radialUniforms;
 
     private SKShader? _cachedSweepShader;
@@ -45,6 +49,7 @@ internal sealed class SkiaPrimitiveDrawer : IDisposable
     private uint _cachedRampMid;
     private uint _cachedRampHot;
     private int _previousBatchIndexCount;
+    private bool _arcBatchOpen;
     private bool _disposed;
 
     public SkiaPrimitiveDrawer()
@@ -129,17 +134,66 @@ internal sealed class SkiaPrimitiveDrawer : IDisposable
             if (primitive.Shape == VisualizerShape.Rect
                 && (primitive.Fill == VisualizerFill.Solid || primitive.Fill == VisualizerFill.VerticalPair))
             {
+                FlushArcBatch(canvas);
                 if (TryAppendBatchRect(in primitive, baseGain, alphaScale, ref rectCount))
                 {
                     continue;
                 }
             }
+            else if (primitive.Shape == VisualizerShape.Arc && primitive.Fill == VisualizerFill.Solid)
+            {
+                FlushRectBatch(canvas, ref rectCount);
+                if (!_arcBatchOpen)
+                {
+                    _arcMeshBuilder.Begin();
+                    _arcBatchOpen = true;
+                }
+
+                _arcMeshBuilder.AppendArc(in primitive, minStroke, baseGain, alphaScale, _transientArcChunks);
+                continue;
+            }
 
             FlushRectBatch(canvas, ref rectCount);
+            FlushArcBatch(canvas);
             DrawSinglePrimitive(canvas, list, in primitive, baseGain, alphaScale, minStroke, isLinearF16);
         }
 
         FlushRectBatch(canvas, ref rectCount);
+        FlushArcBatch(canvas);
+    }
+
+    public void DrawCachedVertices(SKCanvas canvas, List<SKVertices> chunks, float alphaMultiplier)
+    {
+        if (_disposed || chunks.Count == 0 || alphaMultiplier <= 0f)
+        {
+            return;
+        }
+
+        byte alphaByte = ToByte(Math.Clamp(alphaMultiplier, 0f, 1f) * byte.MaxValue);
+        if (alphaByte == 0)
+        {
+            return;
+        }
+
+        _batchPaint.Color = SKColors.White;
+        if (alphaByte == byte.MaxValue)
+        {
+            _batchPaint.Shader = null;
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                canvas.DrawVertices(chunks[i], SKBlendMode.Dst, _batchPaint);
+            }
+
+            return;
+        }
+
+        _batchPaint.Shader = GetOrCreateAlphaModulateShader(alphaByte);
+        for (int i = 0; i < chunks.Count; i++)
+        {
+            canvas.DrawVertices(chunks[i], SKBlendMode.Modulate, _batchPaint);
+        }
+
+        _batchPaint.Shader = null;
     }
 
     public void DrawCachedPath(
@@ -248,6 +302,18 @@ internal sealed class SkiaPrimitiveDrawer : IDisposable
 
         _disposed = true;
         InvalidateSweepCache();
+        for (int i = 0; i < _alphaModulateShaders.Length; i++)
+        {
+            _alphaModulateShaders[i]?.Dispose();
+            _alphaModulateShaders[i] = null;
+        }
+
+        for (int i = 0; i < _transientArcChunks.Count; i++)
+        {
+            _transientArcChunks[i].Dispose();
+        }
+
+        _transientArcChunks.Clear();
         _radialUniforms?.Dispose();
         _shapePaint.Dispose();
         _batchPaint.Dispose();
@@ -320,6 +386,48 @@ internal sealed class SkiaPrimitiveDrawer : IDisposable
             _batchIndices,
             _batchPaint);
         rectCount = 0;
+    }
+
+    private void FlushArcBatch(SKCanvas canvas)
+    {
+        if (!_arcBatchOpen)
+        {
+            return;
+        }
+
+        _arcMeshBuilder.End(_transientArcChunks);
+        _arcBatchOpen = false;
+        if (_transientArcChunks.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            DrawCachedVertices(canvas, _transientArcChunks, 1f);
+        }
+        finally
+        {
+            for (int i = 0; i < _transientArcChunks.Count; i++)
+            {
+                _transientArcChunks[i].Dispose();
+            }
+
+            _transientArcChunks.Clear();
+        }
+    }
+
+    private SKShader GetOrCreateAlphaModulateShader(byte alphaByte)
+    {
+        SKShader? shader = _alphaModulateShaders[alphaByte];
+        if (shader is not null)
+        {
+            return shader;
+        }
+
+        shader = SKShader.CreateColor(new SKColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, alphaByte));
+        _alphaModulateShaders[alphaByte] = shader;
+        return shader;
     }
 
     private void DrawSinglePrimitive(
@@ -465,7 +573,7 @@ internal sealed class SkiaPrimitiveDrawer : IDisposable
     private void BuildSmoothPath(VisualizerDrawList list, int start, int count, bool isClosed)
         => BuildSmoothPathInto(_path, list, start, count, isClosed);
 
-    private static SKColor ToColor(uint argb, float baseGain, float alphaScale)
+    internal static SKColor ToColor(uint argb, float baseGain, float alphaScale)
     {
         float initialAlpha = Math.Min(byte.MaxValue, ((argb >> 24) & byte.MaxValue) * baseGain);
         float scaledAlpha = initialAlpha * alphaScale;

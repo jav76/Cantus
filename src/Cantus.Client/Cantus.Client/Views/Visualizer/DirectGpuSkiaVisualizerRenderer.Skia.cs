@@ -12,11 +12,11 @@ using Windows.Foundation;
 namespace Cantus.Client.Views;
 
 /// <summary>
-/// Records anti-aliased vector geometry, precompiled SkSL shaders, and GPU blur layers
-/// directly onto Uno's <see cref="SKCanvasElement.RenderOverride"/> canvas so Uno replays
-/// every frame on the desktop host's hardware GPU surface at native physical resolution.
-/// Immutable <see cref="SKPath"/> instances are built once per frame inside each trail slot
-/// so Skia Ganesh caches GPU path tessellations across echo frames.
+/// Records anti-aliased vector geometry, batched annular arc vertex meshes, precompiled SkSL
+/// shaders, and GPU blur layers directly onto Uno's <see cref="SKCanvasElement.RenderOverride"/>
+/// canvas so Uno replays every frame on the desktop host's hardware GPU surface at native physical
+/// resolution. Immutable <see cref="SKVertices"/> and <see cref="SKPath"/> instances are built once
+/// per frame inside each trail slot so Skia Ganesh replays echoes with zero per-frame tessellation.
 /// </summary>
 internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
 {
@@ -44,6 +44,7 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
 
     private readonly VisualizerShaders _shaders = VisualizerShaders.Instance;
     private readonly SkiaPrimitiveDrawer _primitiveDrawer = new();
+    private readonly SkiaArcMeshBuilder _arcMeshBuilder = new();
     private readonly SKPaint _outerLayerPaint = new();
     private readonly SKPaint _bloomLayerPaint = new() { BlendMode = SKBlendMode.Plus };
     private readonly SKPaint _edgeMaskPaint = new() { BlendMode = SKBlendMode.DstIn };
@@ -337,6 +338,19 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
         bool useTrailGainOnGlow,
         float alphaScale)
     {
+        EnsureArcMeshesBuilt(slot, minStroke);
+
+        if (includeTrail)
+        {
+            _primitiveDrawer.DrawCachedVertices(canvas, slot.TrailArcMeshes, alphaScale);
+        }
+
+        if (includeGlow)
+        {
+            float glowAlpha = (useTrailGainOnGlow ? slot.NonPathDrawList.TrailGain : 1f) * alphaScale;
+            _primitiveDrawer.DrawCachedVertices(canvas, slot.GlowArcMeshes, glowAlpha);
+        }
+
         if (slot.NonPathDrawList.Items.Length > 0)
         {
             _primitiveDrawer.DrawPrimitivesInSceneSpace(
@@ -383,6 +397,11 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
                 baseGain,
                 alphaScale,
                 minStroke);
+        }
+
+        if (includeFront)
+        {
+            _primitiveDrawer.DrawCachedVertices(canvas, slot.FrontArcMeshes, alphaScale);
         }
     }
 
@@ -487,13 +506,69 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
     private static void ClearSlot(TrailSlot slot)
     {
         slot.Active = false;
+        slot.ArcMeshesBuilt = false;
         slot.NonPathDrawList.Clear();
+        slot.PendingArcPrimitives.Clear();
+        DisposeVerticesList(slot.TrailArcMeshes);
+        DisposeVerticesList(slot.GlowArcMeshes);
+        DisposeVerticesList(slot.FrontArcMeshes);
+
         for (int i = 0; i < slot.CachedPaths.Count; i++)
         {
             slot.CachedPaths[i].Path.Dispose();
         }
 
         slot.CachedPaths.Clear();
+    }
+
+    private static void DisposeVerticesList(List<SKVertices> meshes)
+    {
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            meshes[i].Dispose();
+        }
+
+        meshes.Clear();
+    }
+
+    private void EnsureArcMeshesBuilt(TrailSlot slot, float minStroke)
+    {
+        if (slot.ArcMeshesBuilt)
+        {
+            return;
+        }
+
+        slot.ArcMeshesBuilt = true;
+        if (slot.PendingArcPrimitives.Count == 0)
+        {
+            return;
+        }
+
+        BuildLayerArcMesh(slot.PendingArcPrimitives, VisualizerLayer.Trail, minStroke, slot.TrailArcMeshes);
+        BuildLayerArcMesh(slot.PendingArcPrimitives, VisualizerLayer.Glow, minStroke, slot.GlowArcMeshes);
+        BuildLayerArcMesh(slot.PendingArcPrimitives, VisualizerLayer.Front, minStroke, slot.FrontArcMeshes);
+        slot.PendingArcPrimitives.Clear();
+    }
+
+    private void BuildLayerArcMesh(
+        List<VisualizerPrimitive> primitives,
+        VisualizerLayer layer,
+        float minStroke,
+        List<SKVertices> destination)
+    {
+        _arcMeshBuilder.Begin();
+        for (int i = 0; i < primitives.Count; i++)
+        {
+            VisualizerPrimitive primitive = primitives[i];
+            if (primitive.Layer != layer)
+            {
+                continue;
+            }
+
+            _arcMeshBuilder.AppendArc(in primitive, minStroke, baseGain: 1f, alphaScale: 1f, destination);
+        }
+
+        _arcMeshBuilder.End(destination);
     }
 
     private void AdvanceTrailHistory(VisualizerDrawList source)
@@ -550,11 +625,16 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
         nonPath.TrailGain = source.TrailGain;
         nonPath.BloomStrength = source.BloomStrength;
 
+        destination.ArcMeshesBuilt = false;
         ReadOnlySpan<VisualizerPrimitive> items = source.Items;
         for (int i = 0; i < items.Length; i++)
         {
             ref readonly VisualizerPrimitive primitive = ref items[i];
-            if (primitive.Shape == VisualizerShape.Arc)
+            if (primitive.Shape == VisualizerShape.Arc && primitive.Fill == VisualizerFill.Solid)
+            {
+                destination.PendingArcPrimitives.Add(primitive);
+            }
+            else if (primitive.Shape == VisualizerShape.Arc)
             {
                 SKPath arcPath = new();
                 SkiaPrimitiveDrawer.BuildArcsInto(arcPath, in primitive);
@@ -648,11 +728,16 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
     private sealed class TrailSlot
     {
         public readonly VisualizerDrawList NonPathDrawList = new();
+        public readonly List<VisualizerPrimitive> PendingArcPrimitives = new();
+        public readonly List<SKVertices> TrailArcMeshes = new();
+        public readonly List<SKVertices> GlowArcMeshes = new();
+        public readonly List<SKVertices> FrontArcMeshes = new();
         public readonly List<CachedPathEntry> CachedPaths = new();
         public SKMatrix Matrix = SKMatrix.Identity;
         public float Alpha;
         public long Sequence;
         public bool Active;
+        public bool ArcMeshesBuilt;
     }
 }
 #endif
