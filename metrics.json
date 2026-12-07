@@ -1,6 +1,6 @@
 {
   "projectKey": "Cantus",
-  "generatedAt": "2026-12-06T22:57:25Z",
+  "generatedAt": "2026-12-07T23:18:28Z",
   "qualityGate": {
     "status": "OK",
     "conditions": [
@@ -9,14 +9,14 @@
         "metricKey": "new_coverage",
         "comparator": "LT",
         "errorThreshold": "50",
-        "actualValue": "72.2"
+        "actualValue": "57.7"
       },
       {
         "status": "OK",
         "metricKey": "new_duplicated_lines_density",
         "comparator": "GT",
         "errorThreshold": "5",
-        "actualValue": "0.02534"
+        "actualValue": "0.12315"
       },
       {
         "status": "OK",
@@ -35,52 +35,52 @@
     ]
   },
   "measures": {
-    "coverage": "74.0",
+    "coverage": "67.3",
     "reliability_rating": "1.0",
-    "duplicated_lines_density": "0.3",
-    "code_smells": "3040",
+    "duplicated_lines_density": "0.4",
+    "code_smells": "3224",
     "software_quality_security_rating": "1.0",
     "security_rating": "1.0",
     "software_quality_security_issues": "0",
-    "software_quality_maintainability_remediation_effort": "36",
+    "software_quality_maintainability_remediation_effort": "251",
     "security_hotspots": "0",
-    "sqale_index": "36",
+    "sqale_index": "251",
     "sqale_rating": "1.0",
     "bugs": "0",
     "alert_status": "OK",
     "software_quality_reliability_issues": "0",
-    "ncloc": "41714",
-    "software_quality_maintainability_issues": "3040",
+    "ncloc": "47715",
+    "software_quality_maintainability_issues": "3224",
     "software_quality_reliability_rating": "1.0",
     "vulnerabilities": "0",
     "software_quality_maintainability_rating": "1.0"
   },
   "issueSummary": {
-    "totalOpenIssues": 3040,
+    "totalOpenIssues": 3224,
     "openHotspots": 0,
     "sarifResults": 0,
     "bySoftwareQuality": {
       "RELIABILITY": 0,
       "SECURITY": 0,
-      "MAINTAINABILITY": 3040
+      "MAINTAINABILITY": 3224
     },
     "byImpactSeverity": {
       "BLOCKER": 0,
-      "HIGH": 0,
-      "MEDIUM": 0,
-      "LOW": 8,
-      "INFO": 3032
+      "HIGH": 8,
+      "MEDIUM": 10,
+      "LOW": 17,
+      "INFO": 3189
     },
     "byLegacySeverity": {
       "BLOCKER": 0,
-      "CRITICAL": 0,
-      "MAJOR": 0,
-      "MINOR": 8,
-      "INFO": 3032
+      "CRITICAL": 8,
+      "MAJOR": 10,
+      "MINOR": 17,
+      "INFO": 3189
     }
   },
   "totalsReported": {
-    "issues": 3040,
+    "issues": 3224,
     "hotspots": 0
   },
   "repoUrl": "https://github.com/jav76/Cantus"
