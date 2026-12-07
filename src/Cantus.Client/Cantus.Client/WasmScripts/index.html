@@ -416,6 +416,7 @@
                     canvas.width = width;
                     canvas.height = height;
                     var context = canvas.getContext("2d");
+                    if (!context) { return; }
                     var image = context.createImageData(width, height);
                     // copyTo only accepts a Uint8Array and image.data is a clamped one, so the
                     // copy goes through a second view of the same buffer: no allocation per frame.

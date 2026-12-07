@@ -102,9 +102,33 @@ public sealed partial class AdaptiveHeaderBar : UserControl
 
         // Radio groups are tracked by name across the app, so each header gets its own names.
         string groupPrefix = $"CantusTheme-{Guid.NewGuid():N}";
-        ThemeMenuItems.Populate(LargeThemeMenu.Items, $"{groupPrefix}-Large", OnThemeSelected, OnEffectToggled, OnMeterSourceSelected);
-        ThemeMenuItems.Populate(MediumThemeMenu.Items, $"{groupPrefix}-Medium", OnThemeSelected, OnEffectToggled, OnMeterSourceSelected);
-        ThemeMenuItems.Populate(SmallThemeMenu.Items, $"{groupPrefix}-Small", OnThemeSelected, OnEffectToggled, OnMeterSourceSelected);
+        ThemeMenuItems.Populate(
+            LargeThemeMenu.Items,
+            $"{groupPrefix}-Large",
+            OnThemeSelected,
+            OnEffectToggled,
+            OnMeterSourceSelected,
+            OnVisualizerRenderModeSelected,
+            OnVisualizerQualitySelected,
+            OnVisualizerFrameRateCapSelected);
+        ThemeMenuItems.Populate(
+            MediumThemeMenu.Items,
+            $"{groupPrefix}-Medium",
+            OnThemeSelected,
+            OnEffectToggled,
+            OnMeterSourceSelected,
+            OnVisualizerRenderModeSelected,
+            OnVisualizerQualitySelected,
+            OnVisualizerFrameRateCapSelected);
+        ThemeMenuItems.Populate(
+            SmallThemeMenu.Items,
+            $"{groupPrefix}-Small",
+            OnThemeSelected,
+            OnEffectToggled,
+            OnMeterSourceSelected,
+            OnVisualizerRenderModeSelected,
+            OnVisualizerQualitySelected,
+            OnVisualizerFrameRateCapSelected);
 
         Loaded += (s, e) =>
         {
@@ -134,6 +158,30 @@ public sealed partial class AdaptiveHeaderBar : UserControl
         ViewModel?.VuMeter.SelectSource(source);
     }
 
+    private void OnVisualizerRenderModeSelected(VisualizerRenderMode mode)
+    {
+        if (ViewModel is not null)
+        {
+            ViewModel.Visualizer.RenderMode = mode;
+        }
+    }
+
+    private void OnVisualizerQualitySelected(VisualizerQualityPreference quality)
+    {
+        if (ViewModel is not null)
+        {
+            ViewModel.Visualizer.QualityPreference = quality;
+        }
+    }
+
+    private void OnVisualizerFrameRateCapSelected(VisualizerFrameRateCap cap)
+    {
+        if (ViewModel is not null)
+        {
+            ViewModel.Visualizer.FrameRateCap = cap;
+        }
+    }
+
     private void OnThemeMenuOpening(object sender, object e)
     {
         SyncThemeMenus();
@@ -146,6 +194,7 @@ public sealed partial class AdaptiveHeaderBar : UserControl
             _subscribedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _subscribedViewModel.Effects.PropertyChanged -= OnEffectsChanged;
             _subscribedViewModel.VuMeter.PropertyChanged -= OnVuMeterChanged;
+            _subscribedViewModel.Visualizer.PropertyChanged -= OnVisualizerChanged;
             _subscribedViewModel.Theme.PropertyChanged -= OnThemeStateChanged;
         }
 
@@ -156,6 +205,7 @@ public sealed partial class AdaptiveHeaderBar : UserControl
             viewModel.PropertyChanged += OnViewModelPropertyChanged;
             viewModel.Effects.PropertyChanged += OnEffectsChanged;
             viewModel.VuMeter.PropertyChanged += OnVuMeterChanged;
+            viewModel.Visualizer.PropertyChanged += OnVisualizerChanged;
             viewModel.Theme.PropertyChanged += OnThemeStateChanged;
         }
 
@@ -244,14 +294,26 @@ public sealed partial class AdaptiveHeaderBar : UserControl
         }
     }
 
+    private void OnVisualizerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(VisualizerViewModel.RenderMode)
+            or nameof(VisualizerViewModel.QualityPreference)
+            or nameof(VisualizerViewModel.FrameRateCap)
+            or nameof(VisualizerViewModel.GpuSummary)
+            or nameof(VisualizerViewModel.IsRenderingSupported))
+        {
+            SyncThemeMenus();
+        }
+    }
+
     private void SyncThemeMenus()
     {
         if (ViewModel is null) return;
         ThemeMode mode = ViewModel.Theme.CurrentMode;
         VisualEffectsViewModel effects = ViewModel.Effects;
-        ThemeMenuItems.Sync(LargeThemeMenu.Items, mode, effects, ViewModel.VuMeter);
-        ThemeMenuItems.Sync(MediumThemeMenu.Items, mode, effects, ViewModel.VuMeter);
-        ThemeMenuItems.Sync(SmallThemeMenu.Items, mode, effects, ViewModel.VuMeter);
+        ThemeMenuItems.Sync(LargeThemeMenu.Items, mode, effects, ViewModel.VuMeter, ViewModel.Visualizer);
+        ThemeMenuItems.Sync(MediumThemeMenu.Items, mode, effects, ViewModel.VuMeter, ViewModel.Visualizer);
+        ThemeMenuItems.Sync(SmallThemeMenu.Items, mode, effects, ViewModel.VuMeter, ViewModel.Visualizer);
     }
 
     private async void OnOpenDiagnosticsHudClicked(object sender, RoutedEventArgs e)
