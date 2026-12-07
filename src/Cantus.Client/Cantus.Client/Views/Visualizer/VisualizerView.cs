@@ -1,5 +1,6 @@
 using System;
-using System.Diagnostics;
+using System.ComponentModel;
+using Cantus.Client.Models;
 using Cantus.Client.Services;
 using Cantus.Client.ViewModels;
 using Microsoft.Extensions.Logging;
@@ -9,11 +10,8 @@ using Microsoft.UI.Xaml.Controls;
 namespace Cantus.Client.Views;
 
 /// <summary>
-/// Paints the frames of a <see cref="VisualizerViewModel"/> behind the lyrics stage.
-/// It owns the painter and the head's <see cref="VisualizerSurface"/>, and paints only
-/// when the view model raises <see cref="VisualizerViewModel.FrameReady"/>: nothing
-/// here has a clock of its own. Several instances can be loaded at once (one per
-/// layout); only the one that is really on screen paints.
+/// Hosts the head's <see cref="VisualizerSurface"/> behind the lyrics stage and
+/// forwards frames whenever <see cref="VisualizerViewModel.FrameReady"/> fires.
 /// </summary>
 public sealed partial class VisualizerView : Grid
 {
@@ -43,8 +41,9 @@ public sealed partial class VisualizerView : Grid
     private static bool _hasFailed;
 
     private VisualizerSurface? _surface;
-    private VisualizerPainter? _painter;
     private long _lastPaintMs = long.MinValue;
+    private bool _forceSoftwareFallback;
+    private VisualizerState _lastState = VisualizerState.Off;
 #endif
 
     public VisualizerView()
@@ -85,6 +84,8 @@ public sealed partial class VisualizerView : Grid
         if (_subscribed is not null)
         {
             _subscribed.FrameReady -= OnFrameReady;
+            _subscribed.SoftwareFallbackRequested -= OnSoftwareFallbackRequested;
+            _subscribed.PropertyChanged -= OnVisualizerPropertyChanged;
         }
 
         _subscribed = visualizer;
@@ -92,6 +93,12 @@ public sealed partial class VisualizerView : Grid
         {
             visualizer.SetHost(IsHostSupported, IS_BROWSER);
             visualizer.FrameReady += OnFrameReady;
+            visualizer.SoftwareFallbackRequested += OnSoftwareFallbackRequested;
+            visualizer.PropertyChanged += OnVisualizerPropertyChanged;
+#if HAS_UNO
+            _forceSoftwareFallback = false;
+            _lastState = visualizer.State;
+#endif
             SyncViewport();
         }
     }
@@ -101,7 +108,6 @@ public sealed partial class VisualizerView : Grid
 
     private void CreateHost()
     {
-        // The desktop surface throws from its constructor where it is not supported.
         if (_surface is not null || !IsHostSupported)
         {
             return;
@@ -112,7 +118,6 @@ public sealed partial class VisualizerView : Grid
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };
-        _painter = new VisualizerPainter();
         Children.Add(_surface);
     }
 
@@ -126,20 +131,50 @@ public sealed partial class VisualizerView : Grid
                 _surface.Clear();
             }
 
+            _surface.Release();
             Children.Remove(_surface);
             _surface = null;
         }
 
-        _painter?.Dispose();
-        _painter = null;
         _lastPaintMs = long.MinValue;
+    }
+
+    private void OnSoftwareFallbackRequested(object? sender, EventArgs e)
+    {
+        _forceSoftwareFallback = true;
+    }
+
+    private void OnVisualizerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_subscribed is not VisualizerViewModel visualizer)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(VisualizerViewModel.RenderMode)
+            && visualizer.RenderMode != VisualizerRenderMode.Software)
+        {
+            _forceSoftwareFallback = false;
+        }
+        else if (e.PropertyName == nameof(VisualizerViewModel.IsEnabled) && visualizer.IsEnabled)
+        {
+            _forceSoftwareFallback = false;
+        }
+        else if (e.PropertyName == nameof(VisualizerViewModel.State))
+        {
+            if (_lastState == VisualizerState.TooSlow && visualizer.State != VisualizerState.TooSlow)
+            {
+                _forceSoftwareFallback = false;
+            }
+
+            _lastState = visualizer.State;
+        }
     }
 
     private void OnFrameReady(object? sender, EventArgs e)
     {
         if (_subscribed is not VisualizerViewModel visualizer
-            || _surface is not VisualizerSurface surface
-            || _painter is not VisualizerPainter painter)
+            || _surface is not VisualizerSurface surface)
         {
             return;
         }
@@ -148,29 +183,32 @@ public sealed partial class VisualizerView : Grid
         {
             if (surface.HasContent)
             {
-                painter.Clear();
                 surface.Clear();
             }
 
+            _lastPaintMs = long.MinValue;
             return;
         }
 
+        ConsumeSurfaceFeedback(visualizer, surface);
+
         // Normally a no-op: the size is passed on when it changes. A layout that was
         // collapsed and is shown again keeps its size, so nothing else tells.
-        visualizer.SetViewport(ActualWidth, ActualHeight, isSettled: !surface.HasContent);
-        if (_lastPaintMs != long.MinValue && visualizer.FrameTimeMs - _lastPaintMs > STALE_TRAIL_MS)
-        {
-            painter.Clear();
-        }
+        visualizer.SetViewport(ActualWidth, ActualHeight, GetDpiScale(), isSettled: !surface.HasContent);
+        bool resetTrail = _lastPaintMs != long.MinValue && visualizer.FrameTimeMs - _lastPaintMs > STALE_TRAIL_MS;
+        _lastPaintMs = visualizer.IsResting ? long.MinValue : visualizer.FrameTimeMs;
 
-        _lastPaintMs = visualizer.FrameTimeMs;
-
-        // Measures cost for the quality governor only; it never drives motion.
-        long started = Stopwatch.GetTimestamp();
         try
         {
-            painter.Render(visualizer.DrawList, visualizer.Quality, visualizer.IsResting);
-            surface.Present(painter, visualizer.Quality.UseNearestUpscale);
+            surface.Present(
+                visualizer.DrawList,
+                visualizer.Quality,
+                visualizer.FrameSerial,
+                visualizer.IsResting,
+                visualizer.RenderMode,
+                _forceSoftwareFallback,
+                resetTrail);
+            ConsumeSurfaceFeedback(visualizer, surface);
         }
         catch (Exception ex)
         {
@@ -180,10 +218,20 @@ public sealed partial class VisualizerView : Grid
             TurnOffForEveryLayout();
             ReleaseHost(isBroken: true);
             visualizer.SetHost(isRenderingSupported: false, IS_BROWSER);
-            return;
+        }
+    }
+
+    private static void ConsumeSurfaceFeedback(VisualizerViewModel visualizer, VisualizerSurface surface)
+    {
+        while (surface.TryConsumeCapabilities(out VisualizerGpuCapabilities capabilities))
+        {
+            visualizer.ReportCapabilities(capabilities);
         }
 
-        visualizer.ReportPaint(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        while (surface.TryConsumeTelemetry(out double submitMs, out double presentedIntervalMs))
+        {
+            visualizer.ReportFramePresented(submitMs, presentedIntervalMs, visualizer.FrameTimeMs);
+        }
     }
 
     /// <summary>
@@ -202,7 +250,17 @@ public sealed partial class VisualizerView : Grid
             return;
         }
 
-        visualizer.SetViewport(ActualWidth, ActualHeight, isSettled: _surface is null || !_surface.HasContent);
+        visualizer.SetViewport(
+            ActualWidth,
+            ActualHeight,
+            GetDpiScale(),
+            isSettled: _surface is null || !_surface.HasContent);
+    }
+
+    private double GetDpiScale()
+    {
+        double scale = XamlRoot?.RasterizationScale ?? VisualizerQuality.MIN_DPI_SCALE;
+        return double.IsFinite(scale) && scale > 0d ? scale : VisualizerQuality.MIN_DPI_SCALE;
     }
 
     private bool IsEffectivelyVisible() => VisualTreeVisibility.IsEffectivelyVisible(this);
@@ -214,6 +272,14 @@ public sealed partial class VisualizerView : Grid
     }
 
     private static void ReleaseHost()
+    {
+    }
+
+    private static void OnSoftwareFallbackRequested(object? sender, EventArgs e)
+    {
+    }
+
+    private static void OnVisualizerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
     }
 

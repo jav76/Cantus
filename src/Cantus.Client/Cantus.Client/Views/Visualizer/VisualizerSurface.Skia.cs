@@ -1,5 +1,6 @@
 #if HAS_UNO && !__WASM__
-using System.Collections.Generic;
+using Cantus.Client.Models;
+using Cantus.Client.ViewModels;
 using SkiaSharp;
 using Uno.WinUI.Graphics2DSK;
 using Windows.Foundation;
@@ -7,74 +8,113 @@ using Windows.Foundation;
 namespace Cantus.Client.Views;
 
 /// <summary>
-/// Shows the finished visualizer picture on the Skia desktop head: the compositor
-/// stretches the small image over the element, on the GPU or in software.
+/// Shows the visualizer on the Skia desktop head via an <see cref="SKDrawable"/>
+/// backed by a pooled GPU (or software fallback) surface chain.
 /// </summary>
 public sealed partial class VisualizerSurface : SKCanvasElement
 {
-    // The compositor may still hold a frame it has recorded but not yet drawn,
-    // so an image is only disposed once two newer ones have replaced it.
-    private const int KEPT_IMAGES = 3;
-
-    private static readonly SKSamplingOptions LINEAR = new(SKFilterMode.Linear, SKMipmapMode.None);
-    private static readonly SKSamplingOptions NEAREST = new(SKFilterMode.Nearest, SKMipmapMode.None);
-
-    private readonly Queue<SKImage> _images = new(KEPT_IMAGES + 1);
-    private SKImage? _image;
-    private SKSamplingOptions _sampling = LINEAR;
+    private VisualizerDrawable? _drawable = new();
+    private bool _hasContent;
 
     /// <summary>False where this element cannot be constructed.</summary>
     public static bool IsSupported => IsSupportedOnCurrentPlatform();
 
     /// <summary>Whether a picture is on screen that <see cref="Clear"/> would remove.</summary>
-    public bool HasContent => _image is not null;
+    public bool HasContent => _hasContent;
 
-    /// <summary>Takes the painter's finished picture and schedules a redraw.</summary>
-    internal void Present(VisualizerPainter painter, bool useNearest)
+    /// <summary>Queues the next visualizer frame for rendering on the host's render thread.</summary>
+    internal void Present(
+        VisualizerDrawList drawList,
+        VisualizerQuality quality,
+        long frameSerial,
+        bool isResting,
+        VisualizerRenderMode renderMode,
+        bool forceSoftwareFallback,
+        bool resetTrail)
     {
-        SKImage? image = painter.Snapshot();
-        if (image is null)
+        if (_drawable is null)
         {
             return;
         }
 
-        _image = image;
-        _sampling = useNearest ? NEAREST : LINEAR;
-        _images.Enqueue(image);
-        while (_images.Count > KEPT_IMAGES)
-        {
-            _images.Dequeue().Dispose();
-        }
-
+        _hasContent = !isResting;
+        _drawable.Present(
+            drawList,
+            quality,
+            frameSerial,
+            isResting,
+            renderMode,
+            forceSoftwareFallback,
+            resetTrail);
         Invalidate();
     }
 
-    /// <summary>Drops every picture, leaving the element transparent.</summary>
+    /// <summary>Drops the current picture, leaving the element transparent.</summary>
     public void Clear()
     {
-        if (_image is null)
+        if (!_hasContent || _drawable is null)
         {
             return;
         }
 
-        _image = null;
-        while (_images.Count > 0)
-        {
-            _images.Dequeue().Dispose();
-        }
-
+        _hasContent = false;
+        _drawable.RequestClear();
         Invalidate();
     }
 
-    // The canvas may be a recording one: only ever draw the finished image to it.
-    protected override void RenderOverride(SKCanvas canvas, Size area)
+    /// <summary>Schedules GPU surface release (or disposes immediately if detached).</summary>
+    internal void Release()
     {
-        if (_image is null)
+        _hasContent = false;
+        if (_drawable is null)
         {
             return;
         }
 
-        canvas.DrawImage(_image, new SKRect(0, 0, (float)area.Width, (float)area.Height), _sampling, null);
+        _drawable.RequestDispose();
+        if (IsLoaded)
+        {
+            Invalidate();
+            return;
+        }
+
+        _drawable.Dispose();
+        _drawable = null;
+    }
+
+    internal bool TryConsumeCapabilities(out VisualizerGpuCapabilities capabilities)
+    {
+        if (_drawable is null)
+        {
+            capabilities = VisualizerGpuCapabilities.Unknown;
+            return false;
+        }
+
+        return _drawable.TryConsumeCapabilities(out capabilities);
+    }
+
+    internal bool TryConsumeTelemetry(out double submitMs, out double presentedIntervalMs)
+    {
+        if (_drawable is null)
+        {
+            submitMs = 0d;
+            presentedIntervalMs = 0d;
+            return false;
+        }
+
+        return _drawable.TryConsumeTelemetry(out submitMs, out presentedIntervalMs);
+    }
+
+    // Recording canvas only: defer all GPU surface work to VisualizerDrawable.OnDraw.
+    protected override void RenderOverride(SKCanvas canvas, Size area)
+    {
+        if (_drawable is null)
+        {
+            return;
+        }
+
+        _drawable.SetLogicalSize((float)area.Width, (float)area.Height);
+        canvas.DrawDrawable(_drawable, 0f, 0f);
     }
 }
 #endif
