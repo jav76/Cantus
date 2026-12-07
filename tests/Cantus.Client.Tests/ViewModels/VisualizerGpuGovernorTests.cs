@@ -547,6 +547,85 @@ public sealed class VisualizerGpuGovernorTests : IDisposable
         vm.Telemetry.SubmitMs.Should().BeGreaterThan(0);
     }
 
+    [Fact]
+    public void ReportFramePresented_IsolatedCompositorHiccups_DoesNotFalseTriggerDowngrade()
+    {
+        // Arrange
+        VisualizerQualityGovernor governor = new();
+        governor.Configure(
+            isBrowser: false,
+            isDisplay: false,
+            isHardwareAccelerated: true,
+            maxSampleCount: 4,
+            VisualizerQualityPreference.Auto,
+            VisualizerFrameRateCap.Auto);
+        long nowMs = START_MS;
+
+        // Act: 60Hz frames with periodic 120ms OS/compositor hiccups (Mean > 24ms, Median stays ~16.67ms).
+        bool anyChange = false;
+        for (int frame = 0; frame < 180; frame++)
+        {
+            double presentedMs = frame % 12 == 5 ? 120.0 : SMOOTH_60HZ_MS;
+            anyChange |= governor.ReportFramePresented(CHEAP_SUBMIT_MS, presentedMs, nowMs);
+            nowMs += (long)Math.Round(presentedMs);
+        }
+
+        // Assert
+        anyChange.Should().BeFalse();
+        governor.Tier.Should().Be(VisualizerTier.High);
+        governor.SampleCount.Should().Be(4);
+        governor.BloomPasses.Should().Be(2);
+        governor.MedianPresentedMs.Should().BeApproximately(SMOOTH_60HZ_MS, 0.2);
+    }
+
+    [Fact]
+    public async Task VisualizerViewModel_Jittery60HzTicks_EmitsEveryFrameWithoutSkippingOrDowngrading()
+    {
+        // Arrange
+        FakeAudioLevelSourceProvider provider = new(VuMeterSource.SystemAudio);
+        InMemorySettingsStore store = new();
+        ClientPreferences preferences = new(store);
+        AudioLevelFeed feed = new(preferences, provider);
+        VisualizerViewModel vm = new(feed, preferences) { IsEnabled = true };
+        vm.SetStage(isEligible: true, "track-jitter");
+        vm.SetViewport(1920, 1080, dpiScale: 1.0, isSettled: true);
+        await feed.PendingStart!;
+        Array.Fill(provider.Created[^1].Bands, 0.6f);
+
+        vm.ReportCapabilities(new VisualizerGpuCapabilities(
+            VisualizerBackendKind.SkiaOpenGL,
+            IsHardwareAccelerated: true,
+            MaxTextureSize: 8192,
+            MaxSampleCount: 4,
+            SupportsFloat16: false,
+            DeviceName: "Test OpenGL",
+            FallbackReason: string.Empty));
+
+        long[] jitterDeltas = [14, 18, 15, 17, 19, 16];
+        long nowMs = START_MS;
+        feed.Advance(nowMs, isPlaying: true);
+        vm.Update(nowMs);
+
+        int framesEmitted = 0;
+        vm.FrameReady += (_, _) => framesEmitted++;
+
+        // Act: 120 ticks averaging 16.5 ms (60Hz with +/- 2-3 ms timer jitter).
+        for (int i = 0; i < 120; i++)
+        {
+            long delta = jitterDeltas[i % jitterDeltas.Length];
+            nowMs += delta;
+            feed.Advance(nowMs, isPlaying: true);
+            vm.Update(nowMs);
+            vm.ReportFramePresented(0.5, delta, nowMs);
+        }
+
+        // Assert: every 60Hz tick produced a frame without skipping or dropping quality.
+        framesEmitted.Should().Be(120);
+        vm.Quality.Tier.Should().Be(VisualizerTier.High);
+        vm.Quality.SampleCount.Should().Be(4);
+        vm.Quality.BloomPasses.Should().Be(2);
+    }
+
     private static void FeedSubmit(VisualizerQualityGovernor governor, double submitMs, int frames, ref long nowMs)
     {
         for (int i = 0; i < frames; i++)

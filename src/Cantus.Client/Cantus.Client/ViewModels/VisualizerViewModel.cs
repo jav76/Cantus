@@ -43,6 +43,7 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     public const long HUD_UPDATE_INTERVAL_MS = 250;
 
     private const long MAX_DELTA_MS = 100;
+    private const long VSYNC_JITTER_TOLERANCE_MS = 4;
 
     // Below half a pixel a size change cannot alter the picture.
     private const double VIEWPORT_TOLERANCE = 0.5;
@@ -558,7 +559,10 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
 
         long interval = _governor.FrameIntervalMs;
         bool isFirstFrame = _lastFrameMs == NEVER;
-        if (!isFirstFrame && nowMs < _nextFrameMs)
+        long jitterTolerance = interval > 0 && interval <= VisualizerQualityGovernor.BASE_INTERVAL_MS
+            ? VSYNC_JITTER_TOLERANCE_MS
+            : 0;
+        if (!isFirstFrame && nowMs + jitterTolerance < _nextFrameMs)
         {
             return;
         }
@@ -569,8 +573,10 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
             / MILLISECONDS_PER_SECOND;
 
         // Frames are due on a fixed grid, not one interval after the last one: on a 16 ms clock
-        // a 33 ms interval would otherwise only ever be met by every third tick.
-        bool isOnGrid = interval > 0 && !isFirstFrame && nowMs - _nextFrameMs < interval;
+        // a 33 ms interval would otherwise only ever be met by every third tick. When an early
+        // 60 Hz vsync jitter tick is accepted within jitterTolerance, re-anchor the grid to nowMs
+        // so the next 60 Hz tick is not pushed >16 ms away.
+        bool isOnGrid = interval > 0 && !isFirstFrame && nowMs >= _nextFrameMs && nowMs - _nextFrameMs < interval;
         _nextFrameMs = isOnGrid ? _nextFrameMs + interval : nowMs + interval;
         _lastFrameMs = nowMs;
 
@@ -702,11 +708,13 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     {
         RebuildQuality();
         _logger.LogInformation(
-            "Visualizer quality {Tier} at {IntervalMs} ms, MSAA {SampleCount}, bloom {BloomPasses}, too slow {IsTooSlow}",
+            "Visualizer quality {Tier} at {IntervalMs} ms, MSAA {SampleCount}, bloom {BloomPasses}, submit {SubmitMs:F2} ms, median presented {PresentedMs:F2} ms, too slow {IsTooSlow}",
             _governor.Tier,
             _governor.FrameIntervalMs,
             _governor.SampleCount,
             _governor.BloomPasses,
+            _governor.MeanPaintMs,
+            _governor.MedianPresentedMs,
             _governor.IsTooSlow);
         RefreshState();
         UpdateTelemetryAndHud(forceHudUpdate: true, nowMs: _nowMs);

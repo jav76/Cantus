@@ -23,6 +23,7 @@ public sealed partial class VisualizerSurface : SKCanvasElement
 {
     // The compositor may hold a recorded frame across ticks, so old CPU images stay alive until replaced.
     private const int KEPT_CPU_IMAGES = 3;
+    private const double MAX_CONTINUOUS_FRAME_GAP_MS = 250.0;
 
     private static readonly ILogger<VisualizerSurface> _logger =
         ClientLoggingManager.CreateLogger<VisualizerSurface>();
@@ -244,9 +245,10 @@ public sealed partial class VisualizerSurface : SKCanvasElement
         }
 
         _pendingSubmitMs = Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds;
-        _pendingIntervalMs = _lastCpuPresentedTimestamp != 0
+        double rawIntervalMs = _lastCpuPresentedTimestamp != 0
             ? Stopwatch.GetElapsedTime(_lastCpuPresentedTimestamp, finished).TotalMilliseconds
             : 0d;
+        _pendingIntervalMs = rawIntervalMs > MAX_CONTINUOUS_FRAME_GAP_MS ? 0d : rawIntervalMs;
         _lastCpuPresentedTimestamp = finished;
         _hasPendingTelemetry = true;
 

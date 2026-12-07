@@ -31,6 +31,7 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
     private const float MAX_BLOOM_SIGMA = 24f;
     private const float SIGMA_QUANTIZE_STEP = 0.5f;
     private const float SIZE_EPSILON = 0.5f;
+    private const double MAX_CONTINUOUS_FRAME_GAP_MS = 250.0;
 
     private static readonly ILogger<DirectGpuSkiaVisualizerRenderer> _logger =
         ClientLoggingManager.CreateLogger<DirectGpuSkiaVisualizerRenderer>();
@@ -164,9 +165,10 @@ internal sealed class DirectGpuSkiaVisualizerRenderer : IDisposable
 
         long finished = Stopwatch.GetTimestamp();
         submitMs = Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds;
-        presentedIntervalMs = _lastPresentedTimestamp != 0
+        double rawIntervalMs = _lastPresentedTimestamp != 0
             ? Stopwatch.GetElapsedTime(_lastPresentedTimestamp, finished).TotalMilliseconds
             : 0d;
+        presentedIntervalMs = rawIntervalMs > MAX_CONTINUOUS_FRAME_GAP_MS ? 0d : rawIntervalMs;
         _lastPresentedTimestamp = finished;
     }
 

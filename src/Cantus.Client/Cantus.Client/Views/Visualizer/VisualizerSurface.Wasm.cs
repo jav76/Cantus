@@ -27,6 +27,7 @@ public sealed partial class VisualizerSurface : FrameworkElement
     private const int STATUS_OK = 0;
     private const int STATUS_CONTEXT_LOST = 1;
     private const double CONTEXT_LOSS_TIMEOUT_MS = 2000.0;
+    private const double MAX_CONTINUOUS_FRAME_GAP_MS = 250.0;
 
     private static readonly ILogger<VisualizerSurface> _logger = ClientLoggingManager.CreateLogger<VisualizerSurface>();
 
@@ -422,9 +423,10 @@ public sealed partial class VisualizerSurface : FrameworkElement
     {
         long now = Stopwatch.GetTimestamp();
         double submitMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
-        double intervalMs = !resetInterval && _lastPresentedTimestamp != 0
-            ? Stopwatch.GetElapsedTime(_lastPresentedTimestamp).TotalMilliseconds
+        double rawIntervalMs = !resetInterval && _lastPresentedTimestamp != 0
+            ? Stopwatch.GetElapsedTime(_lastPresentedTimestamp, now).TotalMilliseconds
             : 0;
+        double intervalMs = rawIntervalMs > MAX_CONTINUOUS_FRAME_GAP_MS ? 0 : rawIntervalMs;
         _lastPresentedTimestamp = now;
         _pendingSubmitMs = submitMs;
         _pendingPresentedIntervalMs = intervalMs;

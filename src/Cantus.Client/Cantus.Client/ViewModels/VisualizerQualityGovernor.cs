@@ -35,6 +35,9 @@ public sealed class VisualizerQualityGovernor
     /// <summary>A gap between two clock ticks is never late at or below this.</summary>
     public const double LATE_TICK_MS = 24;
 
+    /// <summary>Minimum median presented interval (ms) considered a GPU stall at 60 fps.</summary>
+    public const double GPU_STALL_FLOOR_MS = 28;
+
     /// <summary>A tick is late when its gap is more than this many times the clock's own idle gap.</summary>
     public const double LATE_TICK_FACTOR = 1.5;
 
@@ -69,6 +72,7 @@ public sealed class VisualizerQualityGovernor
     private const int GPU_RUNG_LOW_60 = 3;
     private const int GPU_RUNG_LOW_30 = 4;
     private const double MILLISECONDS_PER_SECOND = 1000.0;
+    private const double MEDIAN_QUANTILE = 0.50;
     private const double P95_QUANTILE = 0.95;
     private const long NEVER = long.MinValue;
 
@@ -149,8 +153,11 @@ public sealed class VisualizerQualityGovernor
     /// <summary>The mean presented frame-to-frame interval of the last <see cref="WINDOW_FRAMES"/> frames, or 0 before any.</summary>
     public double MeanPresentedMs => _presentedCount == 0 ? 0 : _presentedSum / _presentedCount;
 
+    /// <summary>The median (50th percentile) presented frame interval, or 0 before any presented frames.</summary>
+    public double MedianPresentedMs => ComputePresentedQuantileMs(MEDIAN_QUANTILE);
+
     /// <summary>The 95th percentile presented frame interval, or 0 before any presented frames.</summary>
-    public double P95PresentedMs => ComputeP95PresentedMs();
+    public double P95PresentedMs => ComputePresentedQuantileMs(P95_QUANTILE);
 
     /// <summary>Effective frame rate derived from <see cref="MeanPresentedMs"/>, or 0 before any presented frames.</summary>
     public double CurrentFps => _presentedCount > 0 && MeanPresentedMs > 0
@@ -408,17 +415,17 @@ public sealed class VisualizerQualityGovernor
     private bool EvaluateBudget(long nowMs)
     {
         double meanSubmit = _windowSum / WINDOW_FRAMES;
-        double meanPresented = MeanPresentedMs;
+        double medianPresented = MedianPresentedMs;
 
         if (_isHardwareAccelerated)
         {
-            return EvaluateGpuBudget(meanSubmit, meanPresented, nowMs);
+            return EvaluateGpuBudget(meanSubmit, medianPresented, nowMs);
         }
 
-        return EvaluateSoftwareBudget(meanSubmit, meanPresented, nowMs);
+        return EvaluateSoftwareBudget(meanSubmit, medianPresented, nowMs);
     }
 
-    private bool EvaluateSoftwareBudget(double meanSubmit, double meanPresented, long nowMs)
+    private bool EvaluateSoftwareBudget(double meanSubmit, double medianPresented, long nowMs)
     {
         double budgetInterval = GetEffectiveBudgetIntervalMs();
         bool isQualityFixed = QualityPreference != VisualizerQualityPreference.Auto;
@@ -429,7 +436,7 @@ public sealed class VisualizerQualityGovernor
         if (isAtFloor)
         {
             bool slowFrame = meanSubmit > TOO_SLOW_MS
-                || IsPresentedStalled(meanPresented, budgetInterval);
+                || IsPresentedStalled(medianPresented, budgetInterval);
             _tooSlowFrames = slowFrame ? _tooSlowFrames + 1 : 0;
             if (_tooSlowFrames >= TOO_SLOW_FRAMES)
             {
@@ -437,7 +444,7 @@ public sealed class VisualizerQualityGovernor
                 return true;
             }
         }
-        else if (IsOverBudget(meanSubmit, meanPresented, budgetInterval))
+        else if (IsOverBudget(meanSubmit, medianPresented, budgetInterval))
         {
             if (StepDownSoftware(nowMs))
             {
@@ -445,10 +452,10 @@ public sealed class VisualizerQualityGovernor
             }
         }
 
-        return TryStepUpSoftware(meanSubmit, meanPresented, nowMs);
+        return TryStepUpSoftware(meanSubmit, medianPresented, nowMs);
     }
 
-    private bool EvaluateGpuBudget(double meanSubmit, double meanPresented, long nowMs)
+    private bool EvaluateGpuBudget(double meanSubmit, double medianPresented, long nowMs)
     {
         double budgetInterval = GetEffectiveBudgetIntervalMs();
         bool isQualityFixed = QualityPreference != VisualizerQualityPreference.Auto;
@@ -458,7 +465,7 @@ public sealed class VisualizerQualityGovernor
 
         if (isAtGpuFloor)
         {
-            bool slowFrame = IsOverBudget(meanSubmit, meanPresented, budgetInterval) || meanSubmit > TOO_SLOW_MS;
+            bool slowFrame = IsOverBudget(meanSubmit, medianPresented, budgetInterval) || meanSubmit > TOO_SLOW_MS;
             if (!ShouldFallbackToSoftware)
             {
                 _gpuFallbackFrames = slowFrame ? _gpuFallbackFrames + 1 : 0;
@@ -484,13 +491,13 @@ public sealed class VisualizerQualityGovernor
 
             if (!ShouldFallbackToSoftware)
             {
-                return TryStepUpGpu(meanSubmit, meanPresented, nowMs);
+                return TryStepUpGpu(meanSubmit, medianPresented, nowMs);
             }
 
             return false;
         }
 
-        if (IsOverBudget(meanSubmit, meanPresented, budgetInterval))
+        if (IsOverBudget(meanSubmit, medianPresented, budgetInterval))
         {
             if (StepDownGpu(nowMs))
             {
@@ -498,22 +505,23 @@ public sealed class VisualizerQualityGovernor
             }
         }
 
-        return TryStepUpGpu(meanSubmit, meanPresented, nowMs);
+        return TryStepUpGpu(meanSubmit, medianPresented, nowMs);
     }
 
-    private bool IsOverBudget(double meanSubmit, double meanPresented, double budgetIntervalMs)
+    private bool IsOverBudget(double meanSubmit, double medianPresented, double budgetIntervalMs)
         => meanSubmit > BUDGET_FRACTION * budgetIntervalMs
-            || IsPresentedStalled(meanPresented, budgetIntervalMs);
+            || IsPresentedStalled(medianPresented, budgetIntervalMs);
 
-    private bool IsPresentedStalled(double meanPresented, double budgetIntervalMs)
+    private bool IsPresentedStalled(double medianPresented, double budgetIntervalMs)
     {
-        if (_presentedCount < WINDOW_FRAMES || meanPresented <= 0)
+        if (_presentedCount < WINDOW_FRAMES || medianPresented <= 0)
         {
             return false;
         }
 
-        double stallThreshold = Math.Max(LATE_TICK_MS, budgetIntervalMs * PRESENTED_STALL_FACTOR);
-        return meanPresented > stallThreshold;
+        double stallFloor = _isHardwareAccelerated ? GPU_STALL_FLOOR_MS : LATE_TICK_MS;
+        double stallThreshold = Math.Max(stallFloor, budgetIntervalMs * PRESENTED_STALL_FACTOR);
+        return medianPresented > stallThreshold;
     }
 
     private double GetEffectiveBudgetIntervalMs()
@@ -606,7 +614,7 @@ public sealed class VisualizerQualityGovernor
         return true;
     }
 
-    private bool TryStepUpSoftware(double meanSubmit, double meanPresented, long nowMs)
+    private bool TryStepUpSoftware(double meanSubmit, double medianPresented, long nowMs)
     {
         bool isQualityFixed = QualityPreference != VisualizerQualityPreference.Auto;
         bool isRateFixed = FrameRateCap is VisualizerFrameRateCap.Fps30 or VisualizerFrameRateCap.Fps60;
@@ -619,7 +627,7 @@ public sealed class VisualizerQualityGovernor
             : Math.Max(FrameIntervalMs, BASE_INTERVAL_MS);
 
         bool hasHeadroom = meanSubmit < HEADROOM_FRACTION * targetMs
-            && (_presentedCount < WINDOW_FRAMES || meanPresented <= Math.Max(LATE_TICK_MS, targetMs * PRESENTED_HEADROOM_FACTOR));
+            && (_presentedCount < WINDOW_FRAMES || medianPresented <= Math.Max(LATE_TICK_MS, targetMs * PRESENTED_HEADROOM_FACTOR));
         _headroomFrames = hasHeadroom ? _headroomFrames + 1 : 0;
         if (_headroomFrames < STEP_UP_FRAMES || nowMs - _lastChangeMs < STEP_UP_HOLD_MS)
         {
@@ -650,7 +658,7 @@ public sealed class VisualizerQualityGovernor
         return true;
     }
 
-    private bool TryStepUpGpu(double meanSubmit, double meanPresented, long nowMs)
+    private bool TryStepUpGpu(double meanSubmit, double medianPresented, long nowMs)
     {
         if (QualityPreference != VisualizerQualityPreference.Auto || _gpuRung <= GPU_RUNG_HIGH_FULL)
         {
@@ -677,7 +685,7 @@ public sealed class VisualizerQualityGovernor
                 : BASE_INTERVAL_MS);
 
         bool hasHeadroom = meanSubmit < HEADROOM_FRACTION * targetBudgetMs
-            && (_presentedCount < WINDOW_FRAMES || meanPresented <= Math.Max(LATE_TICK_MS, targetBudgetMs * PRESENTED_HEADROOM_FACTOR));
+            && (_presentedCount < WINDOW_FRAMES || medianPresented <= Math.Max(GPU_STALL_FLOOR_MS, targetBudgetMs * PRESENTED_HEADROOM_FACTOR));
         _headroomFrames = hasHeadroom ? _headroomFrames + 1 : 0;
         if (_headroomFrames < STEP_UP_FRAMES || nowMs - _lastChangeMs < STEP_UP_HOLD_MS)
         {
@@ -723,7 +731,7 @@ public sealed class VisualizerQualityGovernor
         _presentedNext = (_presentedNext + 1) % WINDOW_FRAMES;
     }
 
-    private double ComputeP95PresentedMs()
+    private double ComputePresentedQuantileMs(double quantile)
     {
         if (_presentedCount == 0)
         {
@@ -732,7 +740,7 @@ public sealed class VisualizerQualityGovernor
 
         Array.Copy(_presentedWindow, _sortScratch, _presentedCount);
         Array.Sort(_sortScratch, 0, _presentedCount);
-        int index = Math.Clamp((int)Math.Ceiling(P95_QUANTILE * _presentedCount) - 1, 0, _presentedCount - 1);
+        int index = Math.Clamp((int)Math.Ceiling(quantile * _presentedCount) - 1, 0, _presentedCount - 1);
         return _sortScratch[index];
     }
 
