@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -50,6 +51,22 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     private const double DPI_TOLERANCE = 0.01;
     private const long NEVER = long.MinValue;
     private const float MILLISECONDS_PER_SECOND = 1000f;
+
+    public static IReadOnlyList<VisualizerQualityPreference> AvailableQualityPreferences { get; } =
+    [
+        VisualizerQualityPreference.Auto,
+        VisualizerQualityPreference.High,
+        VisualizerQualityPreference.Medium,
+        VisualizerQualityPreference.Low,
+    ];
+
+    public static IReadOnlyList<VisualizerFrameRateCap> AvailableFrameRateCaps { get; } =
+    [
+        VisualizerFrameRateCap.Auto,
+        VisualizerFrameRateCap.Fps60,
+        VisualizerFrameRateCap.Fps30,
+        VisualizerFrameRateCap.Vsync,
+    ];
 
     private static readonly VisualizerStyle[] STYLE_ORDER = Enum.GetValues<VisualizerStyle>();
 
@@ -125,6 +142,9 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     /// <summary>Raised when GPU rendering hits its floor and <see cref="RenderMode"/> is <see cref="VisualizerRenderMode.Auto"/>.</summary>
     public event EventHandler? SoftwareFallbackRequested;
 
+    /// <summary>Raised when render mode, quality preference, or frame-rate cap changes.</summary>
+    public event EventHandler? SettingsChanged;
+
     /// <summary>
     /// Whether the listener wants the visualizer on any kind of track; <see cref="SetStage"/> says whether it
     /// belongs on the current one. Turning it on again also gives a device that was
@@ -176,7 +196,8 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
         get => ClientStartupOptions.GpuModeOverride ?? _preferences.VisualizerRenderMode;
         set
         {
-            if (_preferences.VisualizerRenderMode == value && ClientStartupOptions.GpuModeOverride is null)
+            if (ClientStartupOptions.GpuModeOverride is not null
+                || _preferences.VisualizerRenderMode == value)
             {
                 return;
             }
@@ -184,8 +205,67 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
             _preferences.VisualizerRenderMode = value;
             ConfigureGovernor();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(IsHardwareAccelerationEnabled));
+            OnPropertyChanged(nameof(RequiresRestartForHardware));
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    /// <summary>Whether hardware GPU acceleration is enabled (toggles between <see cref="VisualizerRenderMode.Auto"/> and <see cref="VisualizerRenderMode.Software"/>).</summary>
+    public bool IsHardwareAccelerationEnabled
+    {
+        get => RenderMode != VisualizerRenderMode.Software;
+        set => RenderMode = value ? VisualizerRenderMode.Auto : VisualizerRenderMode.Software;
+    }
+
+    /// <summary>True when <see cref="RenderMode"/> is locked by a startup flag or environment variable.</summary>
+    public bool IsRenderModeLockedByStartup => ClientStartupOptions.GpuModeOverride is not null;
+
+    /// <summary>True when <see cref="QualityPreference"/> is locked by a startup flag or environment variable.</summary>
+    public bool IsQualityLockedByStartup => ClientStartupOptions.VisualizerQualityOverride is not null;
+
+    /// <summary>True when <see cref="FrameRateCap"/> is locked by a startup flag or environment variable.</summary>
+    public bool IsFrameRateLockedByStartup => ClientStartupOptions.VisualizerFpsOverride is not null;
+
+    /// <summary>Concise notice listing active startup override flags, or empty when none are locked.</summary>
+    public string StartupOverrideNotice
+    {
+        get
+        {
+            List<string> flags = new();
+            if (IsRenderModeLockedByStartup)
+            {
+                flags.Add("--gpu");
+            }
+
+            if (IsQualityLockedByStartup)
+            {
+                flags.Add("--visualizer-quality");
+            }
+
+            if (IsFrameRateLockedByStartup)
+            {
+                flags.Add("--visualizer-fps");
+            }
+
+            if (flags.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            string label = flags.Count == 1 ? "flag" : "flags";
+            return $"Locked by startup {label} ({string.Join(", ", flags)})";
+        }
+    }
+
+    /// <summary>True when hardware rendering is desired but the host disabled GPU acceleration at startup.</summary>
+    public bool RequiresRestartForHardware =>
+        RenderMode != VisualizerRenderMode.Software
+        && !_capabilities.IsHardwareAccelerated
+        && !string.IsNullOrEmpty(_capabilities.FallbackReason)
+        && _capabilities.FallbackReason.Contains(
+            "disabled in host configuration",
+            StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Effective quality preference, with CLI/environment startup overrides winning over saved preferences.</summary>
     public VisualizerQualityPreference QualityPreference
@@ -193,7 +273,8 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
         get => ClientStartupOptions.VisualizerQualityOverride ?? _preferences.VisualizerQuality;
         set
         {
-            if (_preferences.VisualizerQuality == value && ClientStartupOptions.VisualizerQualityOverride is null)
+            if (ClientStartupOptions.VisualizerQualityOverride is not null
+                || _preferences.VisualizerQuality == value)
             {
                 return;
             }
@@ -201,8 +282,20 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
             _preferences.VisualizerQuality = value;
             ConfigureGovernor();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(QualityPresetDescription));
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    /// <summary>Human-readable summary of the active <see cref="QualityPreference"/> preset.</summary>
+    public string QualityPresetDescription => QualityPreference switch
+    {
+        VisualizerQualityPreference.Auto => "Adapts automatically to hold 60 fps.",
+        VisualizerQualityPreference.High => "Full resolution, 2-pass bloom, deep trails, peak detail.",
+        VisualizerQualityPreference.Medium => "Balanced resolution, 1-pass bloom, medium trails.",
+        VisualizerQualityPreference.Low => "Lowest GPU/CPU load, no bloom, short trails.",
+        _ => string.Empty,
+    };
 
     /// <summary>Effective frame-rate cap, with CLI/environment startup overrides winning over saved preferences.</summary>
     public VisualizerFrameRateCap FrameRateCap
@@ -210,7 +303,8 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
         get => ClientStartupOptions.VisualizerFpsOverride ?? _preferences.VisualizerFrameRateCap;
         set
         {
-            if (_preferences.VisualizerFrameRateCap == value && ClientStartupOptions.VisualizerFpsOverride is null)
+            if (ClientStartupOptions.VisualizerFpsOverride is not null
+                || _preferences.VisualizerFrameRateCap == value)
             {
                 return;
             }
@@ -218,6 +312,7 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
             _preferences.VisualizerFrameRateCap = value;
             ConfigureGovernor();
             OnPropertyChanged();
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -414,6 +509,7 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
         _softwareFallbackTriggered = false;
         ConfigureGovernor();
         OnPropertyChanged(nameof(Capabilities));
+        OnPropertyChanged(nameof(RequiresRestartForHardware));
     }
 
     /// <summary>

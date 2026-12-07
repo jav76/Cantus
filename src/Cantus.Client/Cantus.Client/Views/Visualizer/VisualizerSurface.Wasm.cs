@@ -61,6 +61,44 @@ public sealed partial class VisualizerSurface : FrameworkElement
     /// <summary>Whether a picture is on screen that <see cref="Clear"/> would remove.</summary>
     public bool HasContent => _hasContent;
 
+    /// <summary>Probes capabilities for the current render mode and queues an update if changed.</summary>
+    internal void RefreshCapabilities(VisualizerRenderMode renderMode, bool forceSoftwareFallback)
+    {
+        if (_isReleased)
+        {
+            return;
+        }
+
+        if (!_webGlInitialized)
+        {
+            EnsureWebGlInitialized(renderMode != VisualizerRenderMode.Software);
+        }
+
+        bool useSoftware = renderMode == VisualizerRenderMode.Software
+            || forceSoftwareFallback
+            || !_webGlReady
+            || _webGlPermanentlyLost;
+
+        if (useSoftware)
+        {
+            string reason = ResolveSoftwareReason(renderMode, forceSoftwareFallback);
+            QueueCapabilities(
+                VisualizerGpuCapabilities.Software(
+                    VisualizerBackendKind.Canvas2D,
+                    "Browser Canvas 2D",
+                    reason));
+            _lastModeWasSoftware = true;
+            return;
+        }
+
+        if (_lastModeWasSoftware || _lastQueuedCapabilities != _webGlCapabilities)
+        {
+            QueueCapabilities(_webGlCapabilities);
+        }
+
+        _lastModeWasSoftware = false;
+    }
+
     /// <summary>
     /// Presents a visualizer frame through WebGL2 or falls back to the CPU painter and 2D canvas.
     /// </summary>
@@ -85,26 +123,9 @@ public sealed partial class VisualizerSurface : FrameworkElement
         }
 
         long startTimestamp = Stopwatch.GetTimestamp();
-        if (!_webGlInitialized)
+        RefreshCapabilities(renderMode, forceSoftwareFallback);
+        if (_lastModeWasSoftware)
         {
-            EnsureWebGlInitialized(renderMode != VisualizerRenderMode.Software);
-        }
-
-        bool useSoftware = renderMode == VisualizerRenderMode.Software
-            || forceSoftwareFallback
-            || !_webGlReady
-            || _webGlPermanentlyLost;
-
-        if (useSoftware)
-        {
-            string reason = ResolveSoftwareReason(renderMode, forceSoftwareFallback);
-            QueueCapabilities(
-                VisualizerGpuCapabilities.Software(
-                    VisualizerBackendKind.Canvas2D,
-                    "Browser Canvas 2D",
-                    reason));
-            _lastModeWasSoftware = true;
-
             if (PresentSoftware(drawList, quality, resetTrail))
             {
                 _hasContent = true;
@@ -112,12 +133,6 @@ public sealed partial class VisualizerSurface : FrameworkElement
             }
 
             return;
-        }
-
-        if (_lastModeWasSoftware)
-        {
-            QueueCapabilities(_webGlCapabilities);
-            _lastModeWasSoftware = false;
         }
 
         _packedBuffer ??= GC.AllocateArray<float>(VisualizerDrawListPacker.MAX_BUFFER_FLOATS, pinned: true);

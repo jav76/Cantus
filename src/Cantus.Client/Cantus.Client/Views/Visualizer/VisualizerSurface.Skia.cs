@@ -56,6 +56,21 @@ public sealed partial class VisualizerSurface : SKCanvasElement
     /// <summary>Whether a picture is on screen that <see cref="Clear"/> would remove.</summary>
     public bool HasContent => _hasContent;
 
+    /// <summary>Probes host capabilities for the current render mode and queues an update if changed.</summary>
+    internal void RefreshCapabilities(VisualizerRenderMode renderMode, bool forceSoftwareFallback)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        VisualizerGpuCapabilities capabilities = DesktopHostGpuDetector.Detect(
+            renderMode,
+            forceSoftwareFallback,
+            _directRenderer.HasGpuError);
+        PublishCapabilitiesIfChanged(capabilities);
+    }
+
     /// <summary>Queues or renders the next visualizer frame and schedules a redraw.</summary>
     internal void Present(
         VisualizerDrawList drawList,
@@ -71,11 +86,8 @@ public sealed partial class VisualizerSurface : SKCanvasElement
             return;
         }
 
-        VisualizerGpuCapabilities capabilities = DesktopHostGpuDetector.Detect(
-            renderMode,
-            forceSoftwareFallback,
-            _directRenderer.HasGpuError);
-        PublishCapabilitiesIfChanged(capabilities);
+        RefreshCapabilities(renderMode, forceSoftwareFallback);
+        VisualizerGpuCapabilities capabilities = _reportedCapabilities;
 
         bool useGpu = capabilities.IsHardwareAccelerated;
         if (_isGpuMode != useGpu)

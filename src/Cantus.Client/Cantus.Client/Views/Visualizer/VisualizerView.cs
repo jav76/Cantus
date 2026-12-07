@@ -86,6 +86,7 @@ public sealed partial class VisualizerView : Grid
             _subscribed.FrameReady -= OnFrameReady;
             _subscribed.SoftwareFallbackRequested -= OnSoftwareFallbackRequested;
             _subscribed.PropertyChanged -= OnVisualizerPropertyChanged;
+            _subscribed.SettingsChanged -= OnSettingsChanged;
         }
 
         _subscribed = visualizer;
@@ -95,6 +96,7 @@ public sealed partial class VisualizerView : Grid
             visualizer.FrameReady += OnFrameReady;
             visualizer.SoftwareFallbackRequested += OnSoftwareFallbackRequested;
             visualizer.PropertyChanged += OnVisualizerPropertyChanged;
+            visualizer.SettingsChanged += OnSettingsChanged;
 #if HAS_UNO
             _forceSoftwareFallback = false;
             _lastState = visualizer.State;
@@ -192,6 +194,32 @@ public sealed partial class VisualizerView : Grid
         bool resetTrail = _lastPaintMs != long.MinValue && visualizer.FrameTimeMs - _lastPaintMs > STALE_TRAIL_MS;
         _lastPaintMs = visualizer.IsResting ? long.MinValue : visualizer.FrameTimeMs;
 
+        PresentFrame(visualizer, surface, resetTrail);
+    }
+
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        if (_subscribed is not VisualizerViewModel visualizer
+            || _surface is not VisualizerSurface surface)
+        {
+            return;
+        }
+
+        surface.RefreshCapabilities(visualizer.RenderMode, _forceSoftwareFallback);
+        ConsumeSurfaceFeedback(visualizer, surface);
+
+        if (surface.HasContent
+            && !visualizer.IsResting
+            && IsEffectivelyVisible()
+            && ActualWidth >= 1
+            && ActualHeight >= 1)
+        {
+            PresentFrame(visualizer, surface, resetTrail: false);
+        }
+    }
+
+    private void PresentFrame(VisualizerViewModel visualizer, VisualizerSurface surface, bool resetTrail)
+    {
         try
         {
             surface.Present(
@@ -278,6 +306,10 @@ public sealed partial class VisualizerView : Grid
     }
 
     private static void OnFrameReady(object? sender, EventArgs e)
+    {
+    }
+
+    private static void OnSettingsChanged(object? sender, EventArgs e)
     {
     }
 
