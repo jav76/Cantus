@@ -104,6 +104,7 @@ The lyrics stage can show a picture drawn from the music: by default on a track 
 - <kbd>V</kbd> does the same as the button and shows a toast: `Visualizer`, `Lyrics` or `Visualizer off`.
 - On a track with lyrics the button only shows when this device can draw the visualizer and has an audio source to pick. Otherwise the lyrics stay.
 - The **style** button next to it steps through the styles while the visualizer is on. Its label is the current style.
+- The **gear** button next to the style button opens the **Visualizer quality settings** flyout (available in both normal and kiosk modes).
 - A small caption at the bottom of the stage names the level source. On a track with lyrics it starts with the line being sung (the track title between lines, during instrumental breaks, or for unsynced lyrics), for example `Hold the line · System audio`. On a track without lyrics it starts with the placeholder title, for example `No Lyrics Found · System audio`.
 - When the visualizer has nothing to draw on a track with lyrics, the stage shows the track title, *Lyrics are hidden while the visualizer is on.*, and the line from the table below. Switch back to see the lyrics; they re-centre on the line being sung.
 
@@ -120,6 +121,21 @@ The lyrics stage can show a picture drawn from the music: by default on a track 
 - On a TV, phone or [Display](displays.md), use **Another device**: run the desktop app with **System audio** on the computer that plays the music, signed in to the same Session.
 - With **Another device** the picture updates about 21 times a second, which is a little less smooth than on the capturing computer.
 
+**Quality & performance.** You can inspect and adjust rendering in three places, all kept in sync: the **gear** flyout next to the style button on the stage toolbar (normal and kiosk modes), the **Visualizer** section in **Mobile Settings** (**Sync & Info** tab), and **Theme -> Visualizer performance** in the header menu.
+
+- **Hardware acceleration (On/Off):** Switches live between GPU rendering (OpenGL/Metal on desktop, WebGL2 in browsers) and CPU software rendering without restarting, and redraws immediately. If the desktop app is launched with `--gpu software` (or `CANTUS_GPU=software`), hardware OpenGL is disabled for that session, so the toggle is locked off and re-enabling GPU rendering requires restarting without that flag.
+- **Quality:**
+
+    | Preset | Resolution budget | Bloom passes | Trail depth | Peak detail |
+    | :--- | :--- | :--- | :--- | :--- |
+    | **Auto** (default) | Adapts automatically to hold smooth playback (paired Displays start one step lower) | Adapts with tier (up to 2 on GPU) | Adapts with tier | Enabled at High tier |
+    | **High** | Full budget (up to ~4K desktop GPU, ~1080p browser GPU) | 2 passes on GPU (1 on desktop CPU, 0 in browser CPU) | Deepest (22 echoes on Vortex, 12 on Prism/Skyline) | On (4x GPU MSAA and peak-hold ticks) |
+    | **Medium** | Balanced budget (up to ~1080p desktop GPU, ~720p browser GPU) | 1 pass on GPU (0 in CPU) | Medium (14 echoes on Vortex, 8 on Prism/Skyline) | Reduced |
+    | **Low** | Lowest load (up to ~720p desktop GPU, smaller in browser/CPU) | Off (0 passes) | Shortest (8 echoes on Vortex, 5 on Prism/Skyline) | Off |
+
+- **Frame rate:** `Auto` targets 60 fps on GPU and desktop software (30 fps on browser software) and steps down only if the device falls behind; `60 fps` and `30 fps` pin the cap; `Vsync` matches the display's refresh rate without an artificial frame cap.
+- Startup flags (`--gpu`, `--visualizer-quality`, `--visualizer-fps`) override and lock their matching control for that run without overwriting your saved choice.
+
 **When nothing is drawn**, the placeholder shows one line saying why:
 
 | Line | Meaning | What to do |
@@ -134,15 +150,15 @@ The lyrics stage can show a picture drawn from the music: by default on a track 
 | *Visualizer paused: this device is too slow.* | Drawing took too long even at the lowest quality. | Switch **Visualizer** off and on to try again, or leave it off on this device. |
 
 - **Choose audio source** changes the same setting as **VU meter levels**, and is there even while the seek bar meter is switched off.
-- Quality adapts to the device by itself: slower devices get a smaller, simpler picture and fewer frames. A paired Display starts one step lower than a signed-in device. The browser has no glow (bloom) pass.
+- In `Auto` mode, quality adapts to the device by itself: slower devices step down to a smaller, simpler picture and fewer frames. A paired Display starts one step lower than a signed-in device. Browser CPU fallback has no glow (bloom) pass.
 - While paused nothing is drawn and no line is shown.
 
 ### Where settings are saved
 
-The theme, effects, the two visualizer choices and the style, Karaoke, auto-scroll and device latency are kept on the device, never on the server:
+The theme, effects, the two visualizer choices, style, hardware acceleration, quality preset, frame rate cap, Karaoke, auto-scroll and device latency are kept on the device, never on the server:
 
-- **Web app:** in the browser's local storage for the Cantus address you opened. A different browser, a private window, or a different server address or port starts with the defaults. Clearing the site's data resets them.
-- **Desktop app:** in the app data folder of your OS user (`~/.local/share/Cantus.Client/Settings` on Linux).
+- **Web app:** in the browser's `localStorage` for the Cantus address you opened. A different browser, a private window, or a different server address or port starts with the defaults. Clearing the site's data resets them.
+- **Desktop app:** in `Local.dat` inside the app data folder of your OS user (`~/.local/share/Cantus.Client/Settings/Local.dat` on Linux).
 
 ---
 
