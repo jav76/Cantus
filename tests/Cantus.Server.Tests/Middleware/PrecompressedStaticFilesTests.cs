@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Cantus.Server.Middleware;
+using Cantus.Server.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -8,7 +9,7 @@ using Xunit;
 
 namespace Cantus.Server.Tests.Middleware;
 
-public sealed class PrecompressedStaticFilesTests : IClassFixture<WebApplicationFactory<Program>>, IDisposable
+public sealed class PrecompressedStaticFilesTests : IClassFixture<CantusWebApplicationFactory>, IDisposable
 {
     private const string WASM_PATH = "/_framework/dotnet.native.3de749s1ug.wasm";
     private const string PLAIN_PATH = "/package_abc/uno-config.js";
@@ -22,7 +23,7 @@ public sealed class PrecompressedStaticFilesTests : IClassFixture<WebApplication
     private readonly string _webRoot;
     private readonly WebApplicationFactory<Program> _factory;
 
-    public PrecompressedStaticFilesTests(WebApplicationFactory<Program> factory)
+    public PrecompressedStaticFilesTests(CantusWebApplicationFactory factory)
     {
         _webRoot = Directory.CreateTempSubdirectory("cantus-webroot-").FullName;
         string framework = Directory.CreateDirectory(Path.Combine(_webRoot, "_framework")).FullName;

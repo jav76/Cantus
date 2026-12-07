@@ -4,6 +4,7 @@ using Cantus.Core.Interfaces;
 using Cantus.Core.Models;
 using Cantus.Server.Models;
 using Cantus.Server.Services;
+using Cantus.Server.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -13,12 +14,12 @@ using Xunit;
 
 namespace Cantus.Server.Tests.Endpoints;
 
-public sealed class AuthEndpointsTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class AuthEndpointsTests : IClassFixture<CantusWebApplicationFactory>
 {
     private readonly WebApplicationFactory<Program> _factory;
     private readonly Mock<ISpotifyAuthService> _mockAuthService = new();
 
-    public AuthEndpointsTests(WebApplicationFactory<Program> factory)
+    public AuthEndpointsTests(CantusWebApplicationFactory factory)
     {
         _factory = factory.WithWebHostBuilder(builder =>
         {

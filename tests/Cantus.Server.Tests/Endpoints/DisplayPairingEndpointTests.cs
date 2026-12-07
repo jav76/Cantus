@@ -19,7 +19,7 @@ namespace Cantus.Server.Tests.Endpoints;
 /// The pairing flow end to end: a waiting client on a real hub connection requests a code,
 /// an owner approves it over REST, and the Display token arrives on that connection.
 /// </summary>
-public sealed class DisplayPairingEndpointTests : IClassFixture<WebApplicationFactory<Program>>, IAsyncLifetime
+public sealed class DisplayPairingEndpointTests : IClassFixture<CantusWebApplicationFactory>, IAsyncLifetime
 {
     private const string DISPLAY_NAME = "Living room TV";
     private const int CODE_LIFETIME_SECONDS = 60;
@@ -28,7 +28,7 @@ public sealed class DisplayPairingEndpointTests : IClassFixture<WebApplicationFa
     private readonly WebApplicationFactory<Program> _factory;
     private readonly DisplayTestHost _host;
 
-    public DisplayPairingEndpointTests(WebApplicationFactory<Program> factory)
+    public DisplayPairingEndpointTests(CantusWebApplicationFactory factory)
     {
         _factory = factory;
         _host = new DisplayTestHost(factory, options =>

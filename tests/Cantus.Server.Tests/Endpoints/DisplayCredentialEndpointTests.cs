@@ -19,7 +19,7 @@ namespace Cantus.Server.Tests.Endpoints;
 /// Owner-only endpoints accept a Session and reject a Display token with 403, without
 /// side effects. Uses the real auth and Display services over one in-memory database.
 /// </summary>
-public sealed class DisplayCredentialEndpointTests : IClassFixture<WebApplicationFactory<Program>>, IDisposable
+public sealed class DisplayCredentialEndpointTests : IClassFixture<CantusWebApplicationFactory>, IDisposable
 {
     private const string SESSION_COOKIE = "cantus_session_id";
     private const string DISPLAY_COOKIE = "cantus_display_token";
@@ -35,7 +35,7 @@ public sealed class DisplayCredentialEndpointTests : IClassFixture<WebApplicatio
     private readonly Mock<ILyricsCacheRepository> _mockCacheRepo = new();
     private readonly WebApplicationFactory<Program> _factory;
 
-    public DisplayCredentialEndpointTests(WebApplicationFactory<Program> factory)
+    public DisplayCredentialEndpointTests(CantusWebApplicationFactory factory)
     {
         _factory = factory.WithWebHostBuilder(builder =>
         {

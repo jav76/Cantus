@@ -320,7 +320,11 @@ public sealed partial class TrackCardHost : UserControl
             return;
         }
 
+        // Read before Stop: a running or finished slide holds its position only as an animated
+        // value, and stopping it drops X back to the local value underneath.
+        double currentX = CardSlide.X;
         _slide?.Stop();
+        _slide = null;
         int generation = ++_slideGeneration;
         double hiddenOffset = -(Layout.SidePanelWidth + Layout.ContentPadding.Left + SLIDE_OVERSHOOT);
 
@@ -333,7 +337,7 @@ public sealed partial class TrackCardHost : UserControl
                 return;
             }
 
-            _slide = Slide(from: CardSlide.X < 0 ? CardSlide.X : hiddenOffset, to: 0, SLIDE_IN_MS, EasingMode.EaseOut);
+            _slide = Slide(from: currentX < 0 ? currentX : hiddenOffset, to: 0, SLIDE_IN_MS, EasingMode.EaseOut);
             return;
         }
 
@@ -344,7 +348,7 @@ public sealed partial class TrackCardHost : UserControl
             return;
         }
 
-        _slide = Slide(from: CardSlide.X, to: hiddenOffset, SLIDE_OUT_MS, EasingMode.EaseIn);
+        _slide = Slide(from: currentX, to: hiddenOffset, SLIDE_OUT_MS, EasingMode.EaseIn);
         _slide.Completed += (_, _) =>
         {
             if (generation == _slideGeneration && TrackCard?.IsCardShown == false)

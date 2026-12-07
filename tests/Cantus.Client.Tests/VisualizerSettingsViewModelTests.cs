@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Cantus.Client.Tests;
 
-[Collection("ClientStartupOptions")]
+[Collection(StaticClientStateCollection.NAME)]
 public sealed class VisualizerSettingsViewModelTests : IDisposable
 {
     private const double VIEWPORT_WIDTH = 1280;

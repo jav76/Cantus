@@ -6,6 +6,7 @@ using Cantus.Core.Models;
 using Cantus.Infrastructure.Lyrics;
 using Cantus.Server.Models;
 using Cantus.Server.Services;
+using Cantus.Server.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -15,7 +16,7 @@ using Xunit;
 
 namespace Cantus.Server.Tests.Endpoints;
 
-public sealed class LyricsCandidatesEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class LyricsCandidatesEndpointTests : IClassFixture<CantusWebApplicationFactory>
 {
     private const string SESSION_ID = "sess-owner";
     private const string TRACK_ID = "track-123";
@@ -36,7 +37,7 @@ public sealed class LyricsCandidatesEndpointTests : IClassFixture<WebApplication
     private readonly Mock<ILyricsFetchProvider> _netease = new();
     private readonly Mock<ILyricsCacheRepository> _mockRepository = new();
 
-    public LyricsCandidatesEndpointTests(WebApplicationFactory<Program> factory)
+    public LyricsCandidatesEndpointTests(CantusWebApplicationFactory factory)
     {
         _lrclib.SetupGet(p => p.ProviderName).Returns("LRCLIB");
         _netease.SetupGet(p => p.ProviderName).Returns("NetEase");

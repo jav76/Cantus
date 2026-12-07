@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Cantus.Client.Tests.Services;
 
-[Collection("ClientStartupOptions")]
+[Collection(StaticClientStateCollection.NAME)]
 public sealed class ClientStartupOptionsTests : IDisposable
 {
     public ClientStartupOptionsTests()
