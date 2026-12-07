@@ -594,6 +594,7 @@ void main() {
             return false;
         }
         destroyGpuResources(state);
+        state.supportsFloat16 = probeFloat16(gl);
 
         var feedbackProg = createProgram(gl, QUAD_VERT_SOURCE, FEEDBACK_FRAG_SOURCE);
         var sdfProg = createProgram(gl, SDF_VERT_SOURCE, SDF_FRAG_SOURCE);

@@ -280,16 +280,16 @@ flowchart LR
         - `--visualizer-fps <auto|30|60|vsync>` / `CANTUS_VISUALIZER_FPS`: overrides `VisualizerFrameRateCap`.
     - **States:** `State` is `Off`, `Unsupported`, `NoSource`, `NeedsAction`, `Waiting`, `Paused`, `Live` or `TooSlow`, and `HintText` explains every state that needs it. `IsCanvasActive` is true while `Live` and for `LINGER_MS` (2 s) afterwards, so a short quiet gap does not swap canvas and placeholder. That timer swaps UI only and moves nothing.
     - **Lifetime:** the visualizer holds the `Visualizer` demand only while it is on, the head can paint and a track without lyrics is on the stage (a running browser share is also kept across tracks with lyrics, so it is not asked for again). While inactive nothing is analysed and the extractor is reset, so coming back never replays old sound. When the sound stops the picture fades; once everything has been at rest for `REST_CLEAR_MS` (1.5 s) one clearing frame makes every surface transparent and no more frames are raised. Going inactive or `TooSlow` with a picture up also raises one clearing frame. Frames are due on a fixed grid (`next += interval`), not one interval after the last, so a 33 ms interval on the 16 ms clock gives 30 frames a second.
-    - **Cost (Option C GPU targets, pending live verification):**
+    - **Cost (Option C GPU targets, measured Release on NVIDIA GeForce RTX 3080, Linux Wayland / XWayland):**
 
         | Target / Backend | Scene | Settled tier & resolution | Mean submit | Mean / p95 frame | Notes |
         | :--- | :--- | :--- | :--- | :--- | :--- |
-        | Desktop Wayland RTX 3080 (`SkiaOpenGL`) | Vortex | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | Step 3 live verification |
-        | Desktop Wayland RTX 3080 (`SkiaOpenGL`) | Prism | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | Step 3 live verification |
-        | Desktop Wayland RTX 3080 (`SkiaOpenGL`) | Skyline | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | Step 3 live verification |
-        | Browser Chromium (`WebGL2`) | Vortex | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | Step 3 live verification |
-        | Browser Chromium (`WebGL2`) | Prism | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | Step 3 live verification |
-        | Browser Chromium (`WebGL2`) | Skyline | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | `[PENDING BENCHMARK]` | Step 3 live verification |
+        | Desktop Wayland RTX 3080 (`SkiaOpenGL`) | Vortex | High, 1920 x 1080, 4x MSAA, F16, 2-pass bloom | 0.460 ms (p95 0.966 ms) | 1.170 ms / 1.855 ms | GL 4.6.0 (`glFinish`); vs 101.289 ms CPU at 1920 x 1080 (6.745 ms at 480 x 270) |
+        | Desktop Wayland RTX 3080 (`SkiaOpenGL`) | Prism | High, 1920 x 1080, 4x MSAA, F16, 2-pass bloom | 2.026 ms (p95 3.181 ms) | 5.595 ms / 6.239 ms | GL 4.6.0 (`glFinish`); vs 104.117 ms CPU at 1920 x 1080 (8.107 ms at 480 x 270) |
+        | Desktop Wayland RTX 3080 (`SkiaOpenGL`) | Skyline | High, 1920 x 1080, 4x MSAA, F16, 2-pass bloom | 0.115 ms (p95 0.126 ms) | 0.444 ms / 0.628 ms | GL 4.6.0 (`glFinish`); vs 100.915 ms CPU at 1920 x 1080 (6.328 ms at 480 x 270) |
+        | Browser Chrome 158 (`WebGL2`, ANGLE GLES 3.2) | Vortex | High, 1920 x 1080, RGBA16F, 2-pass bloom | 0.153 ms (p95 0.200 ms) | 0.156 ms / 0.200 ms | 60 fps (`rAF`); `WEBGL_lose_context` restore verified |
+        | Browser Chrome 158 (`WebGL2`, ANGLE GLES 3.2) | Prism | High, 1920 x 1080, RGBA16F, 2-pass bloom | 0.069 ms (p95 0.200 ms) | 0.072 ms / 0.200 ms | 60 fps (`rAF`); zero console errors |
+        | Browser Chrome 158 (`WebGL2`, ANGLE GLES 3.2) | Skyline | High, 1920 x 1080, RGBA16F, 2-pass bloom | 0.053 ms (p95 0.100 ms) | 0.056 ms / 0.100 ms | 60 fps (`rAF`); zero-byte `clear()` verified |
 
     - **Historical pre-GPU CPU baseline** (mean paint per frame, Release, before Option C GPU acceleration):
 

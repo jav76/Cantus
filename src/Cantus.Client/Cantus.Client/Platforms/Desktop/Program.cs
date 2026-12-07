@@ -1,5 +1,7 @@
 using System;
 using System.CommandLine;
+using System.IO;
+using System.Reflection;
 using Cantus.Client.Models;
 using Cantus.Client.Services;
 using Cantus.Core.Logging;
@@ -109,7 +111,7 @@ internal class Program
             "auto, 30, 60, or vsync");
 
         VisualizerRenderMode effectiveMode = ClientStartupOptions.GpuModeOverride
-            ?? new ClientPreferences(new LocalSettingsStore()).VisualizerRenderMode;
+            ?? ReadSavedGpuMode();
 
         if (ClientStartupOptions.UseGlesOverride == true)
         {
@@ -151,5 +153,56 @@ internal class Program
 
         string source = result == StartupOverrideResult.InvalidCommandLine ? cliFlag : envVar;
         Console.Error.WriteLine($"Ignoring invalid {source} value: expected {expected}.");
+    }
+
+    /// <summary>
+    /// Reads the saved GPU render mode directly from Uno's <c>Local.dat</c> file before the host runs.
+    /// Accessing <c>ApplicationData.Current.LocalSettings</c> before <c>Package.Id</c> is initialized
+    /// poisons Uno's lazy settings container for the rest of the process.
+    /// </summary>
+    private static VisualizerRenderMode ReadSavedGpuMode()
+    {
+        const string GPU_MODE_KEY = "cantus_gpu_mode";
+        const string STRING_VALUE_PREFIX = "System.String:";
+
+        try
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string appName = Assembly.GetEntryAssembly()?.GetName().Name ?? "Cantus.Client";
+            string settingsPath = Path.Combine(localAppData, appName, "Settings", "Local.dat");
+            if (string.IsNullOrEmpty(localAppData) || !File.Exists(settingsPath))
+            {
+                return ClientPreferences.DEFAULT_VISUALIZER_RENDER_MODE;
+            }
+
+            using FileStream stream = File.OpenRead(settingsPath);
+            using BinaryReader reader = new(stream);
+            int count = reader.ReadInt32();
+            for (int i = 0; i < count; i++)
+            {
+                string key = reader.ReadString();
+                string rawValue = reader.ReadString();
+                if (!string.Equals(key, GPU_MODE_KEY, StringComparison.Ordinal)
+                    || !rawValue.StartsWith(STRING_VALUE_PREFIX, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string enumName = rawValue[STRING_VALUE_PREFIX.Length..];
+                if (Enum.TryParse(enumName, ignoreCase: false, out VisualizerRenderMode mode)
+                    && Enum.IsDefined(mode))
+                {
+                    return mode;
+                }
+
+                return ClientPreferences.DEFAULT_VISUALIZER_RENDER_MODE;
+            }
+        }
+        catch
+        {
+            // Fall back to Auto if the settings file is unreadable or being written.
+        }
+
+        return ClientPreferences.DEFAULT_VISUALIZER_RENDER_MODE;
     }
 }

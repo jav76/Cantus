@@ -155,35 +155,6 @@ public sealed partial class VisualizerSurface : FrameworkElement
         }
     }
 
-    /// <summary>Compatibility overload for software painter callers.</summary>
-    internal unsafe void Present(VisualizerPainter painter, bool useNearest)
-    {
-        if (_isReleased)
-        {
-            return;
-        }
-
-        int width = painter.Width;
-        int height = painter.Height;
-        int length = width * height * BYTES_PER_PIXEL;
-        if (length == 0)
-        {
-            return;
-        }
-
-        EnsurePixelBuffer(length);
-        fixed (byte* pointer = _pixels)
-        {
-            if (!painter.ReadPixels((nint)pointer, width * BYTES_PER_PIXEL))
-            {
-                return;
-            }
-        }
-
-        BlitSoftwareBuffer(width, height, useNearest);
-        _hasContent = true;
-    }
-
     /// <summary>Makes the canvas transparent and clears active trails.</summary>
     public void Clear()
     {
