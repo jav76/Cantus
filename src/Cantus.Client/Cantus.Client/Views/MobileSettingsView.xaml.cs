@@ -139,6 +139,19 @@ public sealed partial class MobileSettingsView : UserControl
         private set => SetValue(VuMeterProperty, value);
     }
 
+    public static readonly DependencyProperty VisualizerProperty =
+        DependencyProperty.Register(
+            nameof(Visualizer),
+            typeof(VisualizerViewModel),
+            typeof(MobileSettingsView),
+            new PropertyMetadata(null));
+
+    public VisualizerViewModel? Visualizer
+    {
+        get => (VisualizerViewModel?)GetValue(VisualizerProperty);
+        private set => SetValue(VisualizerProperty, value);
+    }
+
     // Each composed part of the view model gets its own property so {x:Bind} paths stay one level deep.
     private static void OnViewModelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -153,6 +166,7 @@ public sealed partial class MobileSettingsView : UserControl
         settings.Theme = viewModel?.Theme;
         settings.Effects = viewModel?.Effects;
         settings.VuMeter = viewModel?.VuMeter;
+        settings.Visualizer = viewModel?.Visualizer;
     }
 
     public MobileSettingsView()
@@ -252,6 +266,9 @@ public sealed partial class MobileSettingsView : UserControl
         first == Visibility.Visible && second == Visibility.Visible
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+    public Visibility GetVisualizerSectionVisibility(bool? isSupported = null) =>
+        isSupported.GetValueOrDefault() ? Visibility.Visible : Visibility.Collapsed;
 
     public string GetRttText(long? rtt = null) => $"{rtt.GetValueOrDefault()}ms";
     public string GetSkewText(long? skew = null) => ClockSkewText.Format(skew.GetValueOrDefault());

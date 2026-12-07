@@ -90,6 +90,42 @@
                             <TextBlock Text="{x:Bind ViewModel.VisualizerStyleText, Mode=OneWay}" FontSize="11" Visibility="{x:Bind ModeLabelVisibility, Mode=OneWay}" Foreground="{x:Bind Theme.TextSecondaryBrush, Mode=OneWay}" />
                         </StackPanel>
                     </Button>
+
+                    <!-- Visualizer Quality & Acceleration Settings Button -->
+                    <Button Background="#15FFFFFF"
+                            BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,5"
+                            Visibility="{x:Bind ViewModel.VisualizerStyleToggleVisibility, Mode=OneWay}"
+                            ToolTipService.ToolTip="Visualizer quality &amp; acceleration"
+                            AutomationProperties.Name="Visualizer quality settings">
+                        <Button.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedRight">
+                                <Flyout.FlyoutPresenterStyle>
+                                    <Style TargetType="FlyoutPresenter">
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="BorderBrush" Value="Transparent" />
+                                        <Setter Property="BorderThickness" Value="0" />
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="CornerRadius" Value="12" />
+                                        <Setter Property="MinWidth" Value="0" />
+                                        <Setter Property="MaxWidth" Value="340" />
+                                    </Style>
+                                </Flyout.FlyoutPresenterStyle>
+                                <Border Width="296"
+                                        Background="{x:Bind Theme.SurfaceCardBrush, Mode=OneWay}"
+                                        BorderBrush="{x:Bind Theme.CardBorderBrush, Mode=OneWay}"
+                                        BorderThickness="1"
+                                        CornerRadius="12"
+                                        Padding="14">
+                                    <views:VisualizerSettingsPanel Visualizer="{x:Bind ViewModel.Visualizer, Mode=OneWay}"
+                                                                   Theme="{x:Bind Theme, Mode=OneWay}" />
+                                </Border>
+                            </Flyout>
+                        </Button.Flyout>
+                        <views:CantusIcon Kind="Settings" Size="14" Foreground="{x:Bind Theme.PrimaryAccentBrush, Mode=OneWay}" />
+                    </Button>
                 </StackPanel>
             </Grid>
 
