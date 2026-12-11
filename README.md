@@ -18,6 +18,11 @@ Cantus is a self-hosted, real-time synchronized lyrics display platform. It foll
 
 Full documentation is hosted at [cantus.docs.jav26122.net](https://cantus.docs.jav26122.net).
 
+> [!IMPORTANT]
+> **Spotify support is being phased out.** Spotify's updated [Developer Terms](https://developer.spotify.com/terms) and [Developer Policy](https://developer.spotify.com/policy) apply to existing apps from **January 7, 2027**, and they restrict apps that combine Spotify playback with content from other services, such as lyrics. Cantus is moving to [local media players](https://cantus.docs.jav26122.net/user-guide/local-players/) as its main playback source, and Spotify tracking will be deprecated in a future release once local tracking covers the major platforms.
+>
+> Until then, Spotify sign-in keeps working. If you register a Spotify app for Cantus, you accept Spotify's terms for that app and are responsible for following them. Cantus is not affiliated with or endorsed by Spotify.
+
 ![Cantus displaying real-time synchronized lyrics with dynamic album-art theming and an instrumental interlude countdown](docs/screenshots/Cantus_screenshot1.png)
 
 ---
