@@ -8,10 +8,10 @@ using SkiaSharp;
 namespace Cantus.Client.Views;
 
 /// <summary>
-/// Zero-allocation Skia primitive renderer shared between <see cref="DirectGpuSkiaVisualizerRenderer"/>
-/// and <see cref="SkiaGpuVisualizerBackend"/>. Batches rectangular bar primitives and annular arc
-/// primitives via <see cref="SKCanvas.DrawVertices"/>, caches the angular sweep gradient by ramp key,
-/// and applies a physical-pixel minimum stroke floor.
+/// Zero-allocation Skia primitive renderer for <see cref="DirectGpuSkiaVisualizerRenderer"/>.
+/// Batches rectangular bar primitives and annular arc primitives via
+/// <see cref="SKCanvas.DrawVertices"/>, caches the angular sweep gradient by ramp key, and applies
+/// a physical-pixel minimum stroke floor.
 /// </summary>
 internal sealed class SkiaPrimitiveDrawer : IDisposable
 {
