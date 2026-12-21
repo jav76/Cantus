@@ -19,6 +19,8 @@ public sealed class VisualizerComposerTests
     private const float FULLY_VISIBLE_RADIUS = 0.67f;
     private const float HALF_VISIBLE_RADIUS = 0.80f;
     private const ulong ALL_BANDS = (1UL << BAND_COUNT) - 1;
+    private const int SNARES_PER_SECOND = 8;
+    private const float FLASH_RISE = 0.02f;
 
     private static readonly VisualizerPalette PALETTE = new(0xFF2DD4BF, 0xFF8B5CF6, 0xFFFDE68A, 0xFFFFFFFF);
 
@@ -427,6 +429,161 @@ public sealed class VisualizerComposerTests
         // Assert
         act.Should().Throw<ArgumentException>();
     }
+
+    [Theory]
+    [InlineData(VisualizerScene.Vortex)]
+    [InlineData(VisualizerScene.Prism)]
+    [InlineData(VisualizerScene.Skyline)]
+    public void Compose_WithFlashLimiter_SnareTrain_CapsFlashAlphaAndRate(VisualizerScene scene)
+    {
+        // Act
+        SnareTrainResult limited = DrawSnareTrain(scene, isLimited: true);
+        SnareTrainResult unlimited = DrawSnareTrain(scene, isLimited: false);
+
+        // Assert
+        limited.PeakAlpha.Should().BeLessThanOrEqualTo(FlashLimiter.MAX_FLASH_ALPHA + (0.5f / 255f));
+        FlashLimiterTests.MaxInAnySecond(limited.FlashTimes).Should().BeLessThanOrEqualTo(FlashLimiter.MAX_FLASHES_PER_SECOND);
+        limited.FlashTimes.Should().NotBeEmpty();
+        unlimited.PeakAlpha.Should().BeGreaterThan(FlashLimiter.MAX_FLASH_ALPHA, "the train flashes brightly without the limiter");
+        FlashLimiterTests.MaxInAnySecond(unlimited.FlashTimes).Should().BeGreaterThanOrEqualTo(SNARES_PER_SECOND);
+    }
+
+    [Theory]
+    [InlineData(VisualizerScene.Prism)]
+    [InlineData(VisualizerScene.Skyline)]
+    public void Compose_WithFlashLimiter_PeakHoldThatJumpsOnEverySnare_DrawsNoCaps(VisualizerScene scene)
+    {
+        // Act
+        int limited = CountHotCapFrames(scene, isLimited: true);
+        int unlimited = CountHotCapFrames(scene, isLimited: false);
+
+        // Assert
+        limited.Should().Be(0);
+        unlimited.Should().BeGreaterThan(0, "the raw hold stands above the bars between hits");
+    }
+
+    [Fact]
+    public void WithCalmFlash_MixesTheFlashTowardsMid_AndKeepsTheRest()
+    {
+        // Act
+        VisualizerPalette calm = PALETTE.WithCalmFlash();
+
+        // Assert
+        calm.Flash.Should().Be(VisualizerPalette.Lerp(PALETTE.Flash, PALETTE.Mid, 0.5f));
+        (calm.Low, calm.Mid, calm.Hot).Should().Be((PALETTE.Low, PALETTE.Mid, PALETTE.Hot));
+    }
+
+    /// <summary>
+    /// Five seconds of loud snares at <see cref="SNARES_PER_SECOND"/>, drawn at 60 frames a second. Returns the
+    /// brightest flash-coloured shape and the times the flash brightened (a new flash).
+    /// </summary>
+    private static SnareTrainResult DrawSnareTrain(VisualizerScene scene, bool isLimited)
+    {
+        const float frameSeconds = 1f / 60f;
+        const float pulseDecaySeconds = AudioFeatureExtractor.PULSE_DECAY_MS / 1000f;
+        VisualizerPalette palette = isLimited ? PALETTE.WithCalmFlash() : PALETTE;
+        uint flashRgb = palette.Flash & 0x00FFFFFF;
+        FlashLimiter limiter = new();
+        VisualizerDrawList list = new();
+        float[] bands = Flat(0.5f);
+        List<double> flashTimes = [];
+        float peakAlpha = 0f;
+        float previous = 0f;
+        double lastSnare = double.NegativeInfinity;
+        double nextSnare = 0;
+        for (int frame = 0; frame < 300; frame++)
+        {
+            double time = frame * frameSeconds;
+            AudioEvents events = default;
+            if (time >= nextSnare)
+            {
+                events = new AudioEvents(0f, 1f, 0f, 0UL);
+                lastSnare = time;
+                nextSnare += 1.0 / SNARES_PER_SECOND;
+            }
+
+            float pulse = (float)Math.Exp(-(time - lastSnare) / pulseDecaySeconds);
+            VisualizerFrameInput input = Input(BusyFeatures() with { SnarePulse = pulse }, frameSeconds, events: events);
+            if (isLimited)
+            {
+                input = limiter.Apply(in input, bands);
+            }
+
+            ReadOnlySpan<float> drawn = isLimited ? limiter.Bands : bands;
+            VisualizerComposer.Compose(scene, in input, drawn, new float[BAND_COUNT], in palette, list);
+            float level = 0f;
+            foreach (VisualizerPrimitive primitive in list.Items)
+            {
+                if ((primitive.ColorA & 0x00FFFFFF) == flashRgb)
+                {
+                    level = Math.Max(level, (primitive.ColorA >> 24) / 255f);
+                }
+            }
+
+            if (level > previous + FLASH_RISE)
+            {
+                flashTimes.Add(time);
+            }
+
+            peakAlpha = Math.Max(peakAlpha, level);
+            previous = level;
+        }
+
+        return new SnareTrainResult(peakAlpha, flashTimes);
+    }
+
+    /// <summary>
+    /// Five seconds of bands that jump to full on every snare and fall back, with a peak hold that jumps with them.
+    /// Returns how many frames drew a solid Hot-coloured cap or tick in front of the bars.
+    /// </summary>
+    private static int CountHotCapFrames(VisualizerScene scene, bool isLimited)
+    {
+        const float frameSeconds = 1f / 60f;
+        VisualizerPalette palette = isLimited ? PALETTE.WithCalmFlash() : PALETTE;
+        uint hotRgb = palette.Hot & 0x00FFFFFF;
+        FlashLimiter limiter = new();
+        VisualizerDrawList list = new();
+        float[] hold = Flat(1f);
+        int framesWithCaps = 0;
+        double lastSnare = 0;
+        double nextSnare = 0;
+        for (int frame = 0; frame < 300; frame++)
+        {
+            double time = frame * frameSeconds;
+            if (time >= nextSnare)
+            {
+                lastSnare = time;
+                nextSnare += 1.0 / SNARES_PER_SECOND;
+            }
+
+            float[] bands = Flat(0.2f + (0.8f * (float)Math.Exp(-(time - lastSnare) / 0.05)));
+            VisualizerFrameInput input = Input(BusyFeatures(), frameSeconds);
+            ReadOnlySpan<float> drawn = bands;
+            ReadOnlySpan<float> peakHold = hold;
+            if (isLimited)
+            {
+                input = limiter.Apply(in input, bands);
+                drawn = limiter.Bands;
+                peakHold = limiter.PeakHold;
+            }
+
+            VisualizerComposer.Compose(scene, in input, drawn, peakHold, in palette, list);
+            foreach (VisualizerPrimitive primitive in list.Items)
+            {
+                if (primitive.Layer == VisualizerLayer.Front
+                    && primitive.Fill == VisualizerFill.Solid
+                    && (primitive.ColorA & 0x00FFFFFF) == hotRgb)
+                {
+                    framesWithCaps++;
+                    break;
+                }
+            }
+        }
+
+        return framesWithCaps;
+    }
+
+    private sealed record SnareTrainResult(float PeakAlpha, List<double> FlashTimes);
 
     private static AudioFeatures Features() => new(
         Loudness: 0f,
