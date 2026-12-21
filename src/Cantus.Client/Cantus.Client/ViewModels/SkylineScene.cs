@@ -79,7 +79,7 @@ internal static class SkylineScene
                 AddRect(target, VisualizerLayer.Front, x0, capY - CAP_HEIGHT, x1, capY, capColor);
             }
 
-            float stamp = StampStrength(events, band) * edgeAlpha;
+            float stamp = StampStrength(events, band, input.FlashAlpha) * edgeAlpha;
             if (VisualizerComposer.TryShade(palette.Flash, stamp, out uint stampColor))
             {
                 AddRect(target, VisualizerLayer.Trail, x0, top - STAMP_HEIGHT, x1, top, stampColor);
@@ -108,9 +108,9 @@ internal static class SkylineScene
     }
 
     /// <summary>How bright the stamp on a band's tip is: its own peak, or a snare or hi-hat that covers it.</summary>
-    private static float StampStrength(AudioEvents events, int band)
+    private static float StampStrength(AudioEvents events, int band, float peakStrength)
     {
-        float strength = VisualizerComposer.HasBit(events.PeakRisenMask, band) ? 1f : 0f;
+        float strength = VisualizerComposer.HasBit(events.PeakRisenMask, band) ? peakStrength : 0f;
         if (band >= AudioFeatureExtractor.SNARE_FIRST && band <= AudioFeatureExtractor.SNARE_LAST)
         {
             strength = Math.Max(strength, events.SnareStrength);

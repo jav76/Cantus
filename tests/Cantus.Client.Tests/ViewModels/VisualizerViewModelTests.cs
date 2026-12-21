@@ -776,6 +776,42 @@ public sealed class VisualizerViewModelTests
         first.Frames.Should().Contain(frame => frame.HasKickRing);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IsReduceFlashesEnabled_KickTrain_AtMostThreeKickRingsInAnySecond(bool isReduced)
+    {
+        // Arrange
+        Rig rig = await Rig.CreateAsync(VuMeterSource.SystemAudio, style: VisualizerStyle.Vortex);
+        rig.Visualizer.IsReduceFlashesEnabled = isReduced;
+        rig.Play(QUIET);
+        rig.Run(3 * ONE_SECOND_MS);
+        int before = rig.Frames.Count;
+
+        // Act: a bass hit about eight times a second for four seconds.
+        for (int tick = 0; tick < 4 * ONE_SECOND_MS / TICK_MS; tick++)
+        {
+            float level = tick % 8 < 2 ? 0.95f : QUIET;
+            Array.Fill(rig.Source.Bands, level, 0, AudioFeatureExtractor.KICK_LAST + 1);
+            rig.Run(TICK_MS);
+        }
+
+        // Assert
+        List<double> ringTimes = rig.Frames.Skip(before)
+            .Where(frame => frame.HasKickRing)
+            .Select(frame => frame.TimeMs / 1000.0)
+            .ToList();
+        int maxInAnySecond = FlashLimiterTests.MaxInAnySecond(ringTimes);
+        if (isReduced)
+        {
+            maxInAnySecond.Should().BeInRange(1, FlashLimiter.MAX_FLASHES_PER_SECOND);
+        }
+        else
+        {
+            maxInAnySecond.Should().BeGreaterThan(FlashLimiter.MAX_FLASHES_PER_SECOND, "the train is faster than the limit");
+        }
+    }
+
     private sealed record Frame(
         long TimeMs,
         bool IsResting,
