@@ -377,9 +377,24 @@
                         track.addEventListener("ended", function() { capture.ended = true; });
                     });
 
+                    // A context made without a recent gesture starts suspended. The next click or key press
+                    // resumes it, so a keyboard-only start works too. Capture phase: the app may stop the event.
                     if (context.state === "suspended") {
+                        var resumeOnGesture = function() {
+                            if (context.state === "suspended") {
+                                context.resume().catch(function() {});
+                            }
+                        };
+                        var dropGestureListeners = function() {
+                            if (context.state === "suspended") return;
+                            document.removeEventListener("pointerdown", resumeOnGesture, true);
+                            document.removeEventListener("keydown", resumeOnGesture, true);
+                            context.removeEventListener("statechange", dropGestureListeners);
+                        };
+                        document.addEventListener("pointerdown", resumeOnGesture, true);
+                        document.addEventListener("keydown", resumeOnGesture, true);
+                        context.addEventListener("statechange", dropGestureListeners);
                         context.resume().catch(function() {});
-                        document.addEventListener("pointerdown", function() { context.resume().catch(function() {}); }, { once: true });
                     }
 
                     current = capture;
