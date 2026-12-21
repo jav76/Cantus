@@ -122,7 +122,10 @@ internal static class VortexScene
             });
         }
 
-        AddSparks(events, bands, baseRadius, palette.Hot, target);
+        if (VisualizerComposer.TryShade(palette.Hot, input.FlashAlpha, out uint sparkColor))
+        {
+            AddSparks(events, bands, baseRadius, sparkColor, target);
+        }
 
         float zoomRate = (ZOOM_LOUDNESS * loudness) + (ZOOM_BASS * bass * bass) + (ZOOM_KICK * kick);
         float zoom = MathF.Exp(zoomRate * deltaSeconds);

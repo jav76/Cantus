@@ -12,6 +12,7 @@ namespace Cantus.Client.ViewModels;
 /// <param name="Events">Everything heard since the previous frame.</param>
 /// <param name="Aspect">Buffer width divided by its height.</param>
 /// <param name="IsDetailed">Whether scenes add their optional detail.</param>
+/// <param name="FlashAlpha">The alpha of a risen peak's flash: 1, or less while <see cref="FlashLimiter"/> limits flashes.</param>
 public readonly record struct VisualizerFrameInput(
     AudioFeatures Features,
     float DeltaSeconds,
@@ -19,4 +20,5 @@ public readonly record struct VisualizerFrameInput(
     float SpinDelta,
     AudioEvents Events,
     float Aspect,
-    bool IsDetailed);
+    bool IsDetailed,
+    float FlashAlpha = 1f);

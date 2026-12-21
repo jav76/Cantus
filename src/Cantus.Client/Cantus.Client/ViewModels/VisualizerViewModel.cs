@@ -76,8 +76,10 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     private readonly AudioFeatureExtractor _extractor = new();
     private readonly VisualizerSceneDirector _director = new();
     private readonly VisualizerQualityGovernor _governor = new();
+    private readonly FlashLimiter _flashLimiter = new();
 
     private VisualizerPalette _palette = VisualizerPalette.From(ColorPalette.MidnightViolet);
+    private VisualizerPalette _calmPalette = VisualizerPalette.From(ColorPalette.MidnightViolet).WithCalmFlash();
     private VisualizerStyle _style;
     private VisualizerState _state = VisualizerState.Off;
     private VisualizerGpuCapabilities _capabilities = VisualizerGpuCapabilities.Unknown;
@@ -89,6 +91,7 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     private string _renderResolutionSummary = string.Empty;
     private string? _trackId;
     private bool _isEnabled;
+    private bool _isReduceFlashesEnabled;
     private bool _isEligible;
     private bool _isRenderingSupported = true;
     private bool _isBrowser;
@@ -186,6 +189,26 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
             _style = value;
             _preferences.VisualizerStyle = value;
             StartDirector();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// Limits drum flashes to three a second at a capped brightness, slows the levels down (<see cref="FlashLimiter"/>)
+    /// and calms the flash colour. The owner decides the value (the saved choice or the OS setting); it is not saved here.
+    /// </summary>
+    public bool IsReduceFlashesEnabled
+    {
+        get => _isReduceFlashesEnabled;
+        set
+        {
+            if (_isReduceFlashesEnabled == value)
+            {
+                return;
+            }
+
+            _isReduceFlashesEnabled = value;
+            _flashLimiter.Reset();
             OnPropertyChanged();
         }
     }
@@ -528,7 +551,11 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
     }
 
     /// <summary>The theme colours new shapes are drawn in.</summary>
-    public void SetPalette(ColorPalette palette) => _palette = VisualizerPalette.From(palette);
+    public void SetPalette(ColorPalette palette)
+    {
+        _palette = VisualizerPalette.From(palette);
+        _calmPalette = _palette.WithCalmFlash();
+    }
 
     /// <summary>
     /// The size of the element the picture is stretched over. Unchanged sizes do nothing.
@@ -711,12 +738,23 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
             _events,
             (float)Quality.Width / Quality.Height,
             Quality.IsDetailed);
+        VisualizerPalette palette = _palette;
+        ReadOnlySpan<float> bands = _extractor.Bands;
+        ReadOnlySpan<float> peakHold = _extractor.PeakHold;
+        if (_isReduceFlashesEnabled)
+        {
+            input = _flashLimiter.Apply(in input, bands);
+            bands = _flashLimiter.Bands;
+            peakHold = _flashLimiter.PeakHold;
+            palette = _calmPalette;
+        }
+
         VisualizerComposer.Compose(
             _director.Scene,
             in input,
-            _extractor.Bands,
-            _extractor.PeakHold,
-            in _palette,
+            bands,
+            peakHold,
+            in palette,
             DrawList);
         ResetAccumulators();
         FrameTimeMs = nowMs;
@@ -738,6 +776,7 @@ public sealed class VisualizerViewModel : INotifyPropertyChanged
         }
 
         _extractor.Reset();
+        _flashLimiter.Reset();
         _isExtractorIdle = true;
         _lastFrameMs = NEVER;
         _nextFrameMs = NEVER;

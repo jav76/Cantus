@@ -16,12 +16,19 @@ public readonly record struct VisualizerPalette(uint Low, uint Mid, uint Hot, ui
     private const uint WHITE = 0xFFFFFFFF;
     private const uint OPAQUE = 0xFF000000;
     private const float HOT_WHITENING = 0.55f;
+    private const float CALM_FLASH_MIX = 0.5f;
 
     public static VisualizerPalette From(ColorPalette palette) => new(
         Low: ToArgb(palette.SecondaryAccent),
         Mid: ToArgb(palette.PrimaryAccent),
         Hot: Lerp(ToArgb(palette.ActiveLyricColor), WHITE, HOT_WHITENING),
         Flash: ToArgb(palette.TextPrimary));
+
+    /// <summary>
+    /// For Reduce flashes: the flash colour mixed halfway to <see cref="Mid"/>, so a flash stands out less from
+    /// the picture around it (the theme's text colour is near white on dark themes).
+    /// </summary>
+    public VisualizerPalette WithCalmFlash() => this with { Flash = Lerp(Flash, Mid, CALM_FLASH_MIX) };
 
     /// <summary>The ramp colour at <paramref name="t"/>: Low at 0, Mid at 0.5, Hot at 1.</summary>
     public uint Ramp(float t) => t < 0.5f
