@@ -29,7 +29,7 @@ Full documentation is hosted at [cantus.docs.jav26122.net](https://cantus.docs.j
 >
 > What you can do now:
 >
-> - **Switch on Linux**: [turn on Local Sessions](https://cantus.docs.jav26122.net/operator-guide/self-hosting/#6-let-people-use-their-own-players) on your server, then choose **Use this computer's players**. Switching signs you out of Spotify and removes your paired Displays, so pair them again.
+> - **Switch on Linux**: [turn on Local Sessions](https://cantus.docs.jav26122.net/operator-guide/self-hosting/#6-let-people-use-their-own-players) on your server, then choose **Use this computer's players**. Switching signs you out of Spotify and removes your paired Displays, so pair them again. Waiting is fine too: the new release is planned to keep them paired.
 > - **Check your Docker tag**: `latest` moves to the new release at your next update. Pin a version, such as `0.8.0`, if you need more time.
 >
 > Until you update, Spotify sign-in is still there. If you register a Spotify app for Cantus, you accept Spotify's terms for that app and are responsible for following them. Cantus is not affiliated with or endorsed by Spotify.
