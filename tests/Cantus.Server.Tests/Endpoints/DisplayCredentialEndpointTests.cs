@@ -41,7 +41,7 @@ public sealed class DisplayCredentialEndpointTests : IClassFixture<CantusWebAppl
         {
             builder.ConfigureTestServices(services =>
             {
-                services.AddScoped<ISpotifyAuthService>(_ => _store.CreateAuthService());
+                services.AddScoped<ISessionService>(_ => _store.CreateSessionService());
                 services.AddScoped<IDisplayService>(_ => _store.CreateDisplayService());
                 services.AddScoped(_ => _mockCacheRepo.Object);
             });

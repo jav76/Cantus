@@ -38,11 +38,13 @@ public static class SongLookupEndpoints
         [FromBody] SongLookupSearchRequestDto request,
         ISongLookupService lookupService,
         ICredentialResolver credentialResolver,
+        ISpotifyAuthService authService,
         HttpContext context,
         CancellationToken cancellationToken)
     {
         (SpotifyOwner? owner, IResult? rejection) = await ResolveOwnerAsync(
             credentialResolver,
+            authService,
             context,
             cancellationToken);
         if (owner is null)
@@ -82,11 +84,13 @@ public static class SongLookupEndpoints
         [FromBody] SongLookupPlayRequestDto request,
         ISongPlaybackService playbackService,
         ICredentialResolver credentialResolver,
+        ISpotifyAuthService authService,
         HttpContext context,
         CancellationToken cancellationToken)
     {
         (SpotifyOwner? owner, IResult? rejection) = await ResolveOwnerAsync(
             credentialResolver,
+            authService,
             context,
             cancellationToken);
         if (owner is null)
@@ -189,6 +193,7 @@ public static class SongLookupEndpoints
     /// </summary>
     private static async Task<(SpotifyOwner? Owner, IResult? Rejection)> ResolveOwnerAsync(
         ICredentialResolver credentialResolver,
+        ISpotifyAuthService authService,
         HttpContext context,
         CancellationToken cancellationToken)
     {
@@ -198,8 +203,13 @@ public static class SongLookupEndpoints
             return (null, Results.Unauthorized());
         }
 
-        if (!caller.IsSession
-            || caller.Owner is not
+        if (!caller.IsSession)
+        {
+            return (null, Results.StatusCode(StatusCodes.Status403Forbidden));
+        }
+
+        UserSession? session = await authService.GetSessionForUserAsync(caller.Owner.Id, cancellationToken);
+        if (session is not
             {
                 Kind: SessionKind.Spotify,
                 SpotifyUserId: { } spotifyUserId,
@@ -209,7 +219,7 @@ public static class SongLookupEndpoints
             return (null, Results.StatusCode(StatusCodes.Status403Forbidden));
         }
 
-        return (new SpotifyOwner(caller.Owner.Id, spotifyUserId, accessToken), null);
+        return (new SpotifyOwner(session.Id, spotifyUserId, accessToken), null);
     }
 
     private sealed record SpotifyOwner(string Id, string SpotifyUserId, string AccessToken)

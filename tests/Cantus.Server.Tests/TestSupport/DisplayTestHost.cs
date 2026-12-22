@@ -54,6 +54,7 @@ public sealed class DisplayTestHost : IAsyncDisposable
                 }
 
                 services.AddSingleton<TimeProvider>(Time);
+                services.AddScoped<ISessionService>(_ => Store.CreateSessionService());
                 services.AddScoped<ISpotifyAuthService>(_ => Store.CreateAuthService());
                 services.AddScoped<IDisplayService>(_ => Store.CreateDisplayService());
                 services.AddScoped<ILocalSessionService>(sp => Store.CreateLocalSessionService(

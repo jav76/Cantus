@@ -17,6 +17,7 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
 
     private readonly IPlaybackSessionRegistry _registry;
     private readonly ILyricsCacheRepository _lyricsCache;
+    private readonly ISessionService _sessions;
     private readonly ISpotifyAuthService _authService;
     private readonly ISpotifyPlayerClient _playerClient;
     private readonly ICredentialResolver _credentialResolver;
@@ -29,6 +30,7 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
     public PlaybackHub(
         IPlaybackSessionRegistry registry,
         ILyricsCacheRepository lyricsCache,
+        ISessionService sessions,
         ISpotifyAuthService authService,
         ISpotifyPlayerClient playerClient,
         ICredentialResolver credentialResolver,
@@ -40,6 +42,7 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
     {
         _registry = registry;
         _lyricsCache = lyricsCache;
+        _sessions = sessions;
         _authService = authService;
         _playerClient = playerClient;
         _credentialResolver = credentialResolver;
@@ -282,7 +285,7 @@ public sealed class PlaybackHub : Hub<IPlaybackClient>
             return (int)LocalPublishResult.NotLocalSession;
         }
 
-        UserSession? session = await _authService.GetSessionByIdAsync(userId);
+        UserSession? session = await _sessions.GetSessionByIdAsync(userId);
         if (session is not { Kind: SessionKind.Local })
         {
             return (int)LocalPublishResult.NotLocalSession;

@@ -65,6 +65,7 @@ public sealed class SessionIdLogRedactionTests
     private sealed class HubHarness
     {
         public Mock<IPlaybackSessionRegistry> Registry { get; } = new();
+        public Mock<ISessionService> Sessions { get; } = new();
         public Mock<ISpotifyAuthService> AuthService { get; } = new();
         public Mock<ISpotifyPlayerClient> PlayerClient { get; } = new();
         public Mock<ISessionTokenResolver> SessionResolver { get; } = new();
@@ -84,7 +85,7 @@ public sealed class SessionIdLogRedactionTests
             Context.Setup(c => c.Features).Returns(features);
 
             SessionResolver.Setup(s => s.ResolveSessionId(It.IsAny<HttpContext>())).Returns(SESSION_ID);
-            AuthService.Setup(a => a.GetSessionByIdAsync(SESSION_ID, It.IsAny<CancellationToken>()))
+            Sessions.Setup(a => a.GetSessionByIdAsync(SESSION_ID, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(CreateSession());
             AuthService.Setup(a => a.GetSessionForUserAsync(SESSION_ID, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(CreateSession());
@@ -92,9 +93,10 @@ public sealed class SessionIdLogRedactionTests
             Hub = new PlaybackHub(
                 Registry.Object,
                 Mock.Of<ILyricsCacheRepository>(),
+                Sessions.Object,
                 AuthService.Object,
                 PlayerClient.Object,
-                new CredentialResolver(SessionResolver.Object, AuthService.Object, Mock.Of<IDisplayService>()),
+                new CredentialResolver(SessionResolver.Object, Sessions.Object, Mock.Of<IDisplayService>()),
                 Mock.Of<IDisplayPairingService>(),
                 Mock.Of<IDisplayConnectionTracker>(t => t.Add(It.IsAny<string>(), It.IsAny<HubCallerContext>())),
                 Mock.Of<ILocalPlaybackIngest>(),

@@ -1,3 +1,4 @@
+using Cantus.Core.Interfaces;
 using Cantus.Core.Models;
 using Cantus.Infrastructure.Persistence;
 using Cantus.Infrastructure.Persistence.Entities;
@@ -16,10 +17,8 @@ namespace Cantus.Infrastructure.Tests.Spotify;
 
 /// <summary>
 /// A Local Session has no Spotify account or tokens. The auth service must load it without
-/// refreshing or decrypting anything, and must never cache it under a shared null key.
-/// Ids are unique per test because the session cache is static.
+/// refreshing or decrypting anything, and must never match it by its missing Spotify user id.
 /// </summary>
-[Collection(SpotifyAuthServiceCacheCollection.NAME)]
 public sealed class SpotifyAuthServiceLocalSessionTests : IDisposable
 {
     private readonly SqliteConnection _connection;
@@ -42,6 +41,7 @@ public sealed class SpotifyAuthServiceLocalSessionTests : IDisposable
 
         _authService = new SpotifyAuthService(
             _dbContext,
+            Substitute.For<ISessionService>(),
             _encryptionService,
             Options.Create(new SpotifyOptions { ClientId = "client", ClientSecret = "secret" }),
             NullLogger<SpotifyAuthService>.Instance,
@@ -50,54 +50,22 @@ public sealed class SpotifyAuthServiceLocalSessionTests : IDisposable
 
     public void Dispose()
     {
-        SpotifyAuthService.ClearCache();
         _dbContext.Dispose();
         _connection.Dispose();
     }
 
     [Fact]
-    public async Task GetSessionByIdAsync_ForLocalSessionPastExpiry_ReturnsItWithoutRefreshOrDecrypt()
+    public async Task GetSessionForUserAsync_ForLocalSessionPastExpiry_ReturnsItWithoutRefreshOrDecrypt()
     {
         string id = await SeedLocalAsync(expiresAtUtc: DateTimeOffset.UtcNow.AddDays(-1));
 
-        UserSession? session = await _authService.GetSessionByIdAsync(id);
+        UserSession? session = await _authService.GetSessionForUserAsync(id);
 
-        session.Should().NotBeNull();
         session!.Kind.Should().Be(SessionKind.Local);
-        session.SpotifyUserId.Should().BeNull();
         session.AccessToken.Should().BeNull();
-        session.RefreshToken.Should().BeNull();
         _encryptionService.DidNotReceive().Decrypt(Arg.Any<string>());
         UserSessionEntity row = await _dbContext.UserSessions.AsNoTracking().SingleAsync(u => u.Id == id);
         row.EncryptedAccessToken.Should().BeNull("a refresh would have written a token");
-    }
-
-    [Fact]
-    public async Task GetSessionByIdAsync_ForCachedLocalSessionPastExpiry_ServesTheCacheWithoutReload()
-    {
-        string id = await SeedLocalAsync(expiresAtUtc: DateTimeOffset.UtcNow.AddDays(-1));
-        (await _authService.GetSessionByIdAsync(id)).Should().NotBeNull();
-        await _dbContext.UserSessions.Where(u => u.Id == id)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.DisplayName, "Renamed"));
-
-        UserSession? session = await _authService.GetSessionByIdAsync(id);
-
-        session!.DisplayName.Should().Be("Desktop", "an expired Local Session is still a cache hit");
-    }
-
-    [Fact]
-    public async Task GetSessionByIdAsync_ForCachedLocalSessionDeletedBehindTheCache_StopsWorkingWithinAMinute()
-    {
-        // Stands in for a reader that loaded the row just before a revoke and cached it again
-        // after the eviction: the row is gone but the cache still holds it.
-        string id = await SeedLocalAsync();
-        (await _authService.GetSessionByIdAsync(id)).Should().NotBeNull();
-        await _dbContext.UserSessions.Where(u => u.Id == id).ExecuteDeleteAsync();
-
-        _time.Advance(TimeSpan.FromSeconds(61));
-        UserSession? session = await _authService.GetSessionByIdAsync(id);
-
-        session.Should().BeNull("a Local cache entry is rechecked against the database once a minute");
     }
 
     [Fact]
@@ -119,7 +87,7 @@ public sealed class SpotifyAuthServiceLocalSessionTests : IDisposable
 
         UserSession? firstSession = await _authService.GetSessionForUserAsync(first);
         UserSession? secondSession = await _authService.GetSessionForUserAsync(second);
-        UserSession? firstAgain = await _authService.GetSessionByIdAsync(first);
+        UserSession? firstAgain = await _authService.GetSessionForUserAsync(first);
 
         firstSession!.DisplayName.Should().Be("First desktop");
         secondSession!.DisplayName.Should().Be("Second desktop");
@@ -134,18 +102,6 @@ public sealed class SpotifyAuthServiceLocalSessionTests : IDisposable
         UserSession? session = await _authService.GetSessionForUserAsync("unknown-" + Guid.NewGuid().ToString("N"));
 
         session.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task RevokeSessionAsync_ForLocalSession_DeletesItAndEvictsTheCache()
-    {
-        string id = await SeedLocalAsync();
-        (await _authService.GetSessionByIdAsync(id)).Should().NotBeNull();
-
-        SessionKind? revoked = await _authService.RevokeSessionAsync(id);
-
-        revoked.Should().Be(SessionKind.Local);
-        (await _authService.GetSessionByIdAsync(id)).Should().BeNull();
     }
 
     [Fact]

@@ -354,7 +354,7 @@ public static class AuthEndpoints
 
     private static async Task<IResult> HandleRevokeSession(
         string userId,
-        ISpotifyAuthService authService,
+        ISessionService sessions,
         ISessionTokenResolver sessionResolver,
         ICredentialResolver credentialResolver,
         IDisplayService displayService,
@@ -388,7 +388,7 @@ public static class AuthEndpoints
 
         bool revoked = await EndSessionAsync(
             userId,
-            new SessionEndServices(authService, displayService, displayConnections, registry, localIngest, applier),
+            new SessionEndServices(sessions, displayService, displayConnections, registry, localIngest, applier),
             cancellationToken);
         if (!revoked)
         {
@@ -401,7 +401,7 @@ public static class AuthEndpoints
     }
 
     private static async Task<IResult> HandleLogout(
-        ISpotifyAuthService authService,
+        ISessionService sessions,
         ISessionTokenResolver sessionResolver,
         ICredentialResolver credentialResolver,
         IDisplayService displayService,
@@ -424,7 +424,7 @@ public static class AuthEndpoints
         {
             await EndSessionAsync(
                 sessionId,
-                new SessionEndServices(authService, displayService, displayConnections, registry, localIngest, applier),
+                new SessionEndServices(sessions, displayService, displayConnections, registry, localIngest, applier),
                 cancellationToken);
             await NotifySessionEndedAsync(hubContext, sessionId);
         }
@@ -446,7 +446,7 @@ public static class AuthEndpoints
         // Listed before the deletion removes them, but closed only after it, so a closed
         // Display that reconnects presents a token that no longer validates.
         IReadOnlyList<DisplayInfo> displays = await services.Displays.ListAsync(sessionId, cancellationToken);
-        SessionKind? revokedKind = await services.Auth.RevokeSessionAsync(sessionId, cancellationToken);
+        SessionKind? revokedKind = await services.Sessions.RevokeSessionAsync(sessionId, cancellationToken);
         if (revokedKind is null)
         {
             return false;
@@ -581,7 +581,7 @@ public static class AuthEndpoints
     }
 
     private sealed record SessionEndServices(
-        ISpotifyAuthService Auth,
+        ISessionService Sessions,
         IDisplayService Displays,
         IDisplayConnectionTracker DisplayConnections,
         IPlaybackSessionRegistry Registry,

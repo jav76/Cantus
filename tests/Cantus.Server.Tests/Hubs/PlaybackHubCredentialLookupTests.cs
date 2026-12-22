@@ -140,6 +140,7 @@ public sealed class PlaybackHubCredentialLookupTests : IDisposable
         return new PlaybackHub(
             _mockRegistry.Object,
             Mock.Of<ILyricsCacheRepository>(),
+            _store.CreateSessionService(),
             _store.CreateAuthService(),
             Mock.Of<ISpotifyPlayerClient>(),
             _store.CreateCredentialResolver(),

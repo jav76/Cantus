@@ -7,16 +7,16 @@ namespace Cantus.Server.Services;
 public sealed class CredentialResolver : ICredentialResolver
 {
     private readonly ISessionTokenResolver _tokenResolver;
-    private readonly ISpotifyAuthService _authService;
+    private readonly ISessionService _sessions;
     private readonly IDisplayService _displayService;
 
     public CredentialResolver(
         ISessionTokenResolver tokenResolver,
-        ISpotifyAuthService authService,
+        ISessionService sessions,
         IDisplayService displayService)
     {
         _tokenResolver = tokenResolver;
-        _authService = authService;
+        _sessions = sessions;
         _displayService = displayService;
     }
 
@@ -32,7 +32,7 @@ public sealed class CredentialResolver : ICredentialResolver
         string? sessionCandidate = _tokenResolver.ResolveSessionId(httpContext);
         if (!string.IsNullOrWhiteSpace(sessionCandidate))
         {
-            UserSession? session = await _authService.GetSessionByIdAsync(sessionCandidate, cancellationToken);
+            UserSession? session = await _sessions.GetSessionByIdAsync(sessionCandidate, cancellationToken);
             if (session is not null)
             {
                 return new CallerCredential(CredentialKind.Session, session, null);
@@ -80,7 +80,7 @@ public sealed class CredentialResolver : ICredentialResolver
             return null;
         }
 
-        UserSession? owner = await _authService.GetSessionByIdAsync(display.OwnerSessionId, cancellationToken);
+        UserSession? owner = await _sessions.GetSessionByIdAsync(display.OwnerSessionId, cancellationToken);
         if (owner is null)
         {
             return null;
