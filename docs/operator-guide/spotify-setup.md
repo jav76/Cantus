@@ -1,5 +1,8 @@
 # Spotify Developer App Setup
 
+!!! warning "Spotify support ends in the next release"
+    The next release removes Spotify sign-in and Spotify tracking. After that, your server no longer uses a Spotify app, and playback comes only from [people's own players](self-hosting.md#6-let-people-use-their-own-players), on Linux. See the [notice in the README](https://github.com/jav76/Cantus#readme) for the timing and what works on each platform.
+
 To allow Cantus to securely communicate with the Spotify Web API and track playback on behalf of users, you must register a free application in the Spotify Developer Dashboard.
 
 ---

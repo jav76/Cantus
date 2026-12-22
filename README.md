@@ -19,9 +19,20 @@ Cantus is a self-hosted, real-time synchronized lyrics display platform. It foll
 Full documentation is hosted at [cantus.docs.jav26122.net](https://cantus.docs.jav26122.net).
 
 > [!IMPORTANT]
-> **Spotify support is being phased out.** Spotify's updated [Developer Terms](https://developer.spotify.com/terms) and [Developer Policy](https://developer.spotify.com/policy) apply to existing apps from **January 7, 2027**, and they restrict apps that combine Spotify playback with content from other services, such as lyrics. Cantus is moving to [local media players](https://cantus.docs.jav26122.net/user-guide/local-players/) as its main playback source, and Spotify tracking will be deprecated in a future release once local tracking covers the major platforms.
+> **The next release removes Spotify sign-in and Spotify tracking.** It is planned for before **January 7, 2027**, when Spotify's updated [Developer Terms](https://developer.spotify.com/terms) and [Developer Policy](https://developer.spotify.com/policy) start to apply to existing apps. They restrict apps that combine Spotify playback with content from other services, such as lyrics.
 >
-> Until then, Spotify sign-in keeps working. If you register a Spotify app for Cantus, you accept Spotify's terms for that app and are responsible for following them. Cantus is not affiliated with or endorsed by Spotify.
+> From then on, Cantus gets playback only from [media players on your computer](https://cantus.docs.jav26122.net/user-guide/local-players/), with no Spotify account:
+>
+> - **Linux desktop app**: follows any player that reports its track, including the Spotify app. This works today.
+> - **Windows and macOS apps, and browsers**: show lyrics only for music playing on a Linux computer. Following players on Windows is planned, with no date yet. It is not planned for macOS.
+> - **Phones and speakers**: music that plays only there gets no lyrics.
+>
+> What you can do now:
+>
+> - **Switch on Linux**: [turn on Local Sessions](https://cantus.docs.jav26122.net/operator-guide/self-hosting/#6-let-people-use-their-own-players) on your server, then choose **Use this computer's players**. Switching signs you out of Spotify and removes your paired Displays, so pair them again.
+> - **Check your Docker tag**: `latest` moves to the new release at your next update. Pin a version, such as `0.8.0`, if you need more time.
+>
+> Until you update, Spotify sign-in is still there. If you register a Spotify app for Cantus, you accept Spotify's terms for that app and are responsible for following them. Cantus is not affiliated with or endorsed by Spotify.
 
 ![Cantus displaying real-time synchronized lyrics with dynamic album-art theming and an instrumental interlude countdown](docs/screenshots/Cantus_screenshot1.png)
 
