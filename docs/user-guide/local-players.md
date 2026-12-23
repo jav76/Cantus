@@ -4,8 +4,8 @@ The desktop app can show lyrics for whatever a media player on your computer is 
 
 This is a **Local Session**. It works with any player that reports its track: the Spotify app, a browser tab, or a music app.
 
-!!! note "Linux desktop app only, for now"
-    Cantus reads players through MPRIS, so this needs the desktop app on Linux. The web app and the Windows and macOS desktop apps only offer **Connect Spotify**. The option also only appears when the server's owner has [turned Local Sessions on](../operator-guide/self-hosting.md#6-let-people-use-their-own-players).
+!!! note "Linux desktop app only"
+    Cantus reads players through MPRIS, so this needs the desktop app on Linux. Windows support is planned, with no date yet; macOS support is not planned. The web app and the Windows and macOS desktop apps only offer **Connect Spotify**. The option also only appears when the server's owner has [turned Local Sessions on](../operator-guide/self-hosting.md#6-let-people-use-their-own-players).
 
 ---
 
