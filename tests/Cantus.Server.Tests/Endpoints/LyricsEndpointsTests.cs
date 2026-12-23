@@ -20,7 +20,7 @@ public sealed class LyricsEndpointsTests : IClassFixture<CantusWebApplicationFac
 
     private readonly WebApplicationFactory<Program> _factory;
     private readonly Mock<ILyricsCacheRepository> _mockCacheRepo = new();
-    private readonly Mock<ISpotifyAuthService> _mockAuthService = new();
+    private readonly Mock<ISessionService> _mockSessions = new();
 
     public LyricsEndpointsTests(CantusWebApplicationFactory factory)
     {
@@ -29,7 +29,7 @@ public sealed class LyricsEndpointsTests : IClassFixture<CantusWebApplicationFac
             builder.ConfigureTestServices(services =>
             {
                 services.AddScoped(_ => _mockCacheRepo.Object);
-                services.AddScoped(_ => _mockAuthService.Object);
+                services.AddScoped(_ => _mockSessions.Object);
             });
         });
     }
@@ -176,7 +176,7 @@ public sealed class LyricsEndpointsTests : IClassFixture<CantusWebApplicationFac
     {
         HttpClient client = _factory.CreateClient();
 
-        _mockAuthService
+        _mockSessions
             .Setup(a => a.GetSessionByIdAsync(SESSION_ID, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UserSession
             {
@@ -229,7 +229,7 @@ public sealed class LyricsEndpointsTests : IClassFixture<CantusWebApplicationFac
     {
         HttpClient client = _factory.CreateClient();
 
-        _mockAuthService
+        _mockSessions
             .Setup(a => a.GetSessionByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((UserSession?)null);
 

@@ -25,7 +25,7 @@ flowchart TB
     subgraph Layer3["3. Core Domain Layer"]
         Models["Domain Models<br/>(PlaybackState, TrackInfo, SyncedLyrics, LyricLine)"]
         Parser["Lyrics Parsers<br/>(LrcParser, YrcParser)"]
-        Interfaces["Interfaces<br/>(ILyricsProvider, ILyricsCacheRepository, ISpotifyAuthService, ISpotifyPlayerClient, IDisplayService)"]
+        Interfaces["Interfaces<br/>(ILyricsProvider, ILyricsCacheRepository, ISessionService, ISpotifyAuthService, ISpotifyPlayerClient, IDisplayService)"]
     end
 
     subgraph Layer4["4. Infrastructure & Persistence Layer"]

@@ -490,6 +490,7 @@ public sealed class PlaybackHubDisplayCredentialTests : IDisposable
         return new PlaybackHub(
             _registry,
             _mockLyricsCache.Object,
+            _store.CreateSessionService(),
             _store.CreateAuthService(),
             _mockPlayerClient.Object,
             _store.CreateCredentialResolver(),

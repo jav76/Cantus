@@ -31,26 +31,12 @@ public interface ISpotifyAuthService
     Task<UserSession> RefreshTokenAsync([Redact] string userId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Resolves a request credential (cookie, query or header value) to a session. Matches the
-    /// exact session id only, so a Spotify user id is never accepted as a credential.
-    /// </summary>
-    Task<UserSession?> GetSessionByIdAsync(
-        [Redact] string sessionId,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// Looks up a session for a user id the server already trusts, such as a registry
     /// subscription. Matches the session id or the Spotify user id. Never pass a request
-    /// credential here; use <see cref="GetSessionByIdAsync"/> instead.
+    /// credential here; use <see cref="ISessionService.GetSessionByIdAsync"/> instead. A Spotify
+    /// Session comes with its tokens, refreshed first when they are about to expire.
     /// </summary>
     Task<UserSession?> GetSessionForUserAsync([Redact] string userId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<UserSession>> GetAllSessionsAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Revokes the session with this exact session id. A Spotify user id does not match.
-    /// Returns the revoked session's kind, or null when no session had this id.
-    /// </summary>
-    Task<SessionKind?> RevokeSessionAsync([Redact] string sessionId, CancellationToken cancellationToken = default);
 }
-

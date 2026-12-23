@@ -1,3 +1,4 @@
+using Cantus.Core.Interfaces;
 using Cantus.Infrastructure.Persistence;
 using Cantus.Infrastructure.Persistence.Entities;
 using Cantus.Infrastructure.Security;
@@ -8,11 +9,11 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Xunit;
 
 namespace Cantus.Infrastructure.Tests.Spotify;
 
-[Collection(SpotifyAuthServiceCacheCollection.NAME)]
 public sealed class SpotifyAuthServiceTests : IDisposable
 {
     private readonly SqliteConnection _connection;
@@ -44,6 +45,7 @@ public sealed class SpotifyAuthServiceTests : IDisposable
 
         _authService = new SpotifyAuthService(
             _dbContext,
+            Substitute.For<ISessionService>(),
             _encryptionService,
             _options,
             NullLogger<SpotifyAuthService>.Instance);
@@ -51,7 +53,6 @@ public sealed class SpotifyAuthServiceTests : IDisposable
 
     public void Dispose()
     {
-        SpotifyAuthService.ClearCache();
         _dbContext.Dispose();
         _connection.Dispose();
     }
@@ -78,7 +79,7 @@ public sealed class SpotifyAuthServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetSessionByIdAsync_WhenSessionExists_DecryptsAndReturnsSession()
+    public async Task GetSessionForUserAsync_WhenSessionExists_DecryptsAndReturnsSession()
     {
         string rawAccessToken = "access_token_secret_123";
         string rawRefreshToken = "refresh_token_secret_456";
@@ -99,7 +100,7 @@ public sealed class SpotifyAuthServiceTests : IDisposable
         await _dbContext.UserSessions.AddAsync(entity);
         await _dbContext.SaveChangesAsync();
 
-        Core.Models.UserSession? session = await _authService.GetSessionByIdAsync("user_abc");
+        Core.Models.UserSession? session = await _authService.GetSessionForUserAsync("user_abc");
 
         session.Should().NotBeNull();
         session!.Id.Should().Be("user_abc");
@@ -107,74 +108,6 @@ public sealed class SpotifyAuthServiceTests : IDisposable
         session.DisplayName.Should().Be("Test User");
         session.AccessToken.Should().Be(rawAccessToken);
         session.RefreshToken.Should().Be(rawRefreshToken);
-    }
-
-    [Fact]
-    public async Task GetSessionByIdAsync_WhenSessionNotFound_ReturnsNull()
-    {
-        Core.Models.UserSession? session = await _authService.GetSessionByIdAsync("nonexistent_user");
-        session.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetSessionByIdAsync_CachesSessionInMemory_AndInvalidatesOnRevoke()
-    {
-        string rawAccessToken = "access_token_123";
-        string rawRefreshToken = "refresh_token_456";
-
-        UserSessionEntity entity = new()
-        {
-            Id = "user_cache_test",
-            SpotifyUserId = "sp_user_cache",
-            DisplayName = "Cached User",
-            Email = "cached@example.com",
-            EncryptedAccessToken = _encryptionService.Encrypt(rawAccessToken),
-            EncryptedRefreshToken = _encryptionService.Encrypt(rawRefreshToken),
-            ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
-            CreatedAtUtc = DateTimeOffset.UtcNow,
-            UpdatedAtUtc = DateTimeOffset.UtcNow
-        };
-
-        await _dbContext.UserSessions.AddAsync(entity);
-        await _dbContext.SaveChangesAsync();
-
-        // First call populates cache
-        Core.Models.UserSession? session1 = await _authService.GetSessionByIdAsync("user_cache_test");
-        session1.Should().NotBeNull();
-
-        // Second call should return cached instance even if database entity is removed behind the scenes
-        _dbContext.UserSessions.Remove(entity);
-        await _dbContext.SaveChangesAsync();
-
-        Core.Models.UserSession? session2 = await _authService.GetSessionByIdAsync("user_cache_test");
-        session2.Should().NotBeNull();
-        session2!.Id.Should().Be("user_cache_test");
-
-        // Revoke should clear cache
-        await _authService.RevokeSessionAsync("user_cache_test");
-        Core.Models.UserSession? session3 = await _authService.GetSessionByIdAsync("user_cache_test");
-        session3.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetSessionByIdAsync_WithSpotifyUserId_ReturnsNull()
-    {
-        await SeedSessionAsync("session_by_id", "spotify_by_id");
-
-        Core.Models.UserSession? session = await _authService.GetSessionByIdAsync("spotify_by_id");
-
-        session.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetSessionByIdAsync_WithSpotifyUserIdAfterSessionIsCached_ReturnsNull()
-    {
-        await SeedSessionAsync("session_cached", "spotify_cached");
-        (await _authService.GetSessionByIdAsync("session_cached")).Should().NotBeNull();
-
-        Core.Models.UserSession? session = await _authService.GetSessionByIdAsync("spotify_cached");
-
-        session.Should().BeNull();
     }
 
     [Theory]
@@ -188,19 +121,6 @@ public sealed class SpotifyAuthServiceTests : IDisposable
 
         session.Should().NotBeNull();
         session!.Id.Should().Be("session_for_user");
-    }
-
-    [Fact]
-    public async Task RevokeSessionAsync_WithSpotifyUserId_ReturnsFalseAndKeepsSession()
-    {
-        await SeedSessionAsync("session_revoke", "spotify_revoke");
-        (await _authService.GetSessionByIdAsync("session_revoke")).Should().NotBeNull();
-
-        Core.Models.SessionKind? revoked = await _authService.RevokeSessionAsync("spotify_revoke");
-
-        revoked.Should().BeNull();
-        (await _dbContext.UserSessions.AnyAsync(u => u.Id == "session_revoke")).Should().BeTrue();
-        (await _authService.GetSessionByIdAsync("session_revoke")).Should().NotBeNull();
     }
 
     private async Task SeedSessionAsync(string sessionId, string spotifyUserId)

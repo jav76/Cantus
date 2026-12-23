@@ -35,6 +35,7 @@ public sealed class SongLookupEndpointTests : IClassFixture<CantusWebApplication
     private const int LOWERED_PERMIT_LIMIT = 2;
 
     private readonly WebApplicationFactory<Program> _baseFactory;
+    private readonly Mock<ISessionService> _sessions = new();
     private readonly Mock<ISpotifyAuthService> _authService = new();
     private readonly Mock<IDisplayService> _displayService = new();
     private readonly Mock<ISongLookupService> _lookupService = new();
@@ -45,8 +46,11 @@ public sealed class SongLookupEndpointTests : IClassFixture<CantusWebApplication
     {
         _baseFactory = factory;
 
+        _sessions
+            .Setup(s => s.GetSessionByIdAsync(SESSION_ID, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserSession { Id = SESSION_ID, SpotifyUserId = SPOTIFY_USER_ID, DisplayName = "Owner" });
         _authService
-            .Setup(a => a.GetSessionByIdAsync(SESSION_ID, It.IsAny<CancellationToken>()))
+            .Setup(a => a.GetSessionForUserAsync(SESSION_ID, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UserSession
             {
                 Id = SESSION_ID,
@@ -87,6 +91,7 @@ public sealed class SongLookupEndpointTests : IClassFixture<CantusWebApplication
                     services.Remove(poller);
                 }
 
+                services.AddScoped(_ => _sessions.Object);
                 services.AddScoped(_ => _authService.Object);
                 services.AddScoped(_ => _displayService.Object);
                 services.AddScoped(_ => _lookupService.Object);
@@ -221,9 +226,13 @@ public sealed class SongLookupEndpointTests : IClassFixture<CantusWebApplication
     public async Task Post_WithLocalSession_ReturnsForbiddenAndCallsNoService(string path)
     {
         const string LOCAL_SESSION_ID = "sess-local";
+        UserSession localSession = new() { Id = LOCAL_SESSION_ID, Kind = SessionKind.Local, DisplayName = "Desktop" };
+        _sessions
+            .Setup(s => s.GetSessionByIdAsync(LOCAL_SESSION_ID, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(localSession);
         _authService
-            .Setup(a => a.GetSessionByIdAsync(LOCAL_SESSION_ID, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserSession { Id = LOCAL_SESSION_ID, Kind = SessionKind.Local, DisplayName = "Desktop" });
+            .Setup(a => a.GetSessionForUserAsync(LOCAL_SESSION_ID, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(localSession);
         HttpClient client = CreateFactory().CreateClient();
 
         HttpResponseMessage response = await client.SendAsync(

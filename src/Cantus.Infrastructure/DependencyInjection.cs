@@ -214,7 +214,14 @@ public static class DependencyInjection
                 sp.GetRequiredService<DisplayService>(),
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<TraceLoggingDisplayServiceDecorator>>()));
 
-        // 9. Local Sessions (options are bound by the server's AddLocalSessions)
+        // 9. Sessions of every kind
+        services.AddScoped<SessionService>();
+        services.AddScoped<ISessionService>(sp =>
+            new TraceLoggingSessionServiceDecorator(
+                sp.GetRequiredService<SessionService>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<TraceLoggingSessionServiceDecorator>>()));
+
+        // 10. Local Sessions (options are bound by the server's AddLocalSessions)
         services.AddScoped<ILocalSessionService, LocalSessionService>();
 
         return services;

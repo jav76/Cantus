@@ -43,7 +43,7 @@ public sealed class LyricsOverrideEndpointTests : IClassFixture<CantusWebApplica
     };
 
     private readonly WebApplicationFactory<Program> _factory;
-    private readonly Mock<ISpotifyAuthService> _mockAuthService = new();
+    private readonly Mock<ISessionService> _mockSessions = new();
     private readonly Mock<IDisplayService> _mockDisplayService = new();
     private readonly Mock<ILyricsCacheRepository> _mockRepository = new();
     private readonly Mock<ILyricsFetchProvider> _lrclib = new();
@@ -68,7 +68,7 @@ public sealed class LyricsOverrideEndpointTests : IClassFixture<CantusWebApplica
             .Setup(p => p.FetchLyricsAsync(It.IsAny<TrackInfo>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(LyricsFetchResult.NotFound());
 
-        _mockAuthService
+        _mockSessions
             .Setup(a => a.GetSessionByIdAsync(OWNER_SESSION_ID, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UserSession
             {
@@ -95,7 +95,7 @@ public sealed class LyricsOverrideEndpointTests : IClassFixture<CantusWebApplica
         {
             builder.ConfigureTestServices(services =>
             {
-                services.AddScoped(_ => _mockAuthService.Object);
+                services.AddScoped(_ => _mockSessions.Object);
                 services.AddScoped(_ => _mockDisplayService.Object);
                 services.AddScoped(_ => _mockRepository.Object);
                 services.AddScoped<IReadOnlyList<ILyricsFetchProvider>>(_ => new[] { _lrclib.Object, _netease.Object });

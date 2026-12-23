@@ -18,6 +18,7 @@ public sealed class PlaybackHubTests
 {
     private readonly Mock<IPlaybackSessionRegistry> _mockRegistry = new();
     private readonly Mock<ILyricsCacheRepository> _mockLyricsCache = new();
+    private readonly Mock<ISessionService> _mockSessions = new();
     private readonly Mock<ISpotifyAuthService> _mockAuthService = new();
     private readonly Mock<IHubCallerClients<IPlaybackClient>> _mockClients = new();
     private readonly Mock<IPlaybackClient> _mockCaller = new();
@@ -40,11 +41,12 @@ public sealed class PlaybackHubTests
         _hub = new PlaybackHub(
             _mockRegistry.Object,
             _mockLyricsCache.Object,
+            _mockSessions.Object,
             _mockAuthService.Object,
             _mockPlayerClient.Object,
             new CredentialResolver(
                 _mockSessionResolver.Object,
-                _mockAuthService.Object,
+                _mockSessions.Object,
                 Mock.Of<IDisplayService>()),
             Mock.Of<IDisplayPairingService>(),
             Mock.Of<IDisplayConnectionTracker>(t => t.Add(It.IsAny<string>(), It.IsAny<HubCallerContext>())),
@@ -120,7 +122,7 @@ public sealed class PlaybackHubTests
             DateTimeOffset.UtcNow);
 
         _mockSessionResolver.Setup(s => s.ResolveSessionId(It.IsAny<HttpContext>())).Returns("session-123");
-        _mockAuthService.Setup(a => a.GetSessionByIdAsync("session-123", default)).ReturnsAsync(userSession);
+        _mockSessions.Setup(a => a.GetSessionByIdAsync("session-123", default)).ReturnsAsync(userSession);
         _mockRegistry.Setup(r => r.GetUserState("user-1")).Returns(snapshot);
 
         await _hub.OnConnectedAsync();
@@ -163,7 +165,7 @@ public sealed class PlaybackHubTests
         _mockContext.Setup(c => c.Features).Returns(featureCollection);
         _mockSessionResolver.Setup(s => s.ResolveSessionId(It.IsAny<HttpContext>())).Returns("display-token");
         _mockSessionResolver.Setup(s => s.ResolveSharedTokens(It.IsAny<HttpContext>())).Returns(["display-token"]);
-        _mockAuthService
+        _mockSessions
             .Setup(a => a.GetSessionByIdAsync("display-token", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database unavailable"));
 
@@ -229,7 +231,7 @@ public sealed class PlaybackHubTests
 
         _mockRegistry.Setup(r => r.GetConnectionSubscription("test-conn-id")).Returns((string?)null);
         _mockSessionResolver.Setup(s => s.ResolveSessionId(It.IsAny<HttpContext>())).Returns("user-2");
-        _mockAuthService.Setup(a => a.GetSessionByIdAsync("user-2", default)).ReturnsAsync(new UserSession
+        _mockSessions.Setup(a => a.GetSessionByIdAsync("user-2", default)).ReturnsAsync(new UserSession
         {
             Id = "user-2",
             SpotifyUserId = "sp-2",

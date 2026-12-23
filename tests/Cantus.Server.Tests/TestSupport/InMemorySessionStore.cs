@@ -15,7 +15,7 @@ using Microsoft.Extensions.Options;
 namespace Cantus.Server.Tests.TestSupport;
 
 /// <summary>
-/// Backs a real <see cref="SpotifyAuthService"/> with an in-memory SQLite database so
+/// Backs a real <see cref="SessionService"/> with an in-memory SQLite database so
 /// tests can exercise session lookup at the HTTP and hub seams without mocking it.
 /// Session and Spotify user ids are unique per seed because the service's session
 /// cache is static and shared across tests.
@@ -53,6 +53,17 @@ public sealed class InMemorySessionStore : IDisposable
         });
     }
 
+    public SessionService CreateSessionService()
+    {
+        CantusDbContext dbContext = new(_dbOptions);
+        lock (_contextsLock)
+        {
+            _contexts.Add(dbContext);
+        }
+
+        return new SessionService(dbContext, TimeProvider.System);
+    }
+
     public SpotifyAuthService CreateAuthService()
     {
         CantusDbContext dbContext = new(_dbOptions);
@@ -63,6 +74,7 @@ public sealed class InMemorySessionStore : IDisposable
 
         return new SpotifyAuthService(
             dbContext,
+            CreateSessionService(),
             _encryptionService,
             _options,
             NullLogger<SpotifyAuthService>.Instance);
@@ -87,12 +99,17 @@ public sealed class InMemorySessionStore : IDisposable
             _contexts.Add(dbContext);
         }
 
-        return new LocalSessionService(dbContext, timeProvider, options, NullLogger<LocalSessionService>.Instance);
+        return new LocalSessionService(
+            dbContext,
+            CreateSessionService(),
+            timeProvider,
+            options,
+            NullLogger<LocalSessionService>.Instance);
     }
 
     public CredentialResolver CreateCredentialResolver()
     {
-        return new CredentialResolver(new SessionTokenResolver(), CreateAuthService(), CreateDisplayService());
+        return new CredentialResolver(new SessionTokenResolver(), CreateSessionService(), CreateDisplayService());
     }
 
     public async Task<UserSessionEntity> SeedSessionAsync(string displayName)

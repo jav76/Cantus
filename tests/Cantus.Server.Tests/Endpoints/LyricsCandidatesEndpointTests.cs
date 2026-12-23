@@ -31,7 +31,7 @@ public sealed class LyricsCandidatesEndpointTests : IClassFixture<CantusWebAppli
     };
 
     private readonly WebApplicationFactory<Program> _factory;
-    private readonly Mock<ISpotifyAuthService> _mockAuthService = new();
+    private readonly Mock<ISessionService> _mockSessions = new();
     private readonly Mock<IDisplayService> _mockDisplayService = new();
     private readonly Mock<ILyricsFetchProvider> _lrclib = new();
     private readonly Mock<ILyricsFetchProvider> _netease = new();
@@ -42,7 +42,7 @@ public sealed class LyricsCandidatesEndpointTests : IClassFixture<CantusWebAppli
         _lrclib.SetupGet(p => p.ProviderName).Returns("LRCLIB");
         _netease.SetupGet(p => p.ProviderName).Returns("NetEase");
 
-        _mockAuthService
+        _mockSessions
             .Setup(a => a.GetSessionByIdAsync(SESSION_ID, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UserSession
             {
@@ -61,7 +61,7 @@ public sealed class LyricsCandidatesEndpointTests : IClassFixture<CantusWebAppli
         {
             builder.ConfigureTestServices(services =>
             {
-                services.AddScoped(_ => _mockAuthService.Object);
+                services.AddScoped(_ => _mockSessions.Object);
                 services.AddScoped(_ => _mockDisplayService.Object);
                 services.AddScoped(_ => _mockRepository.Object);
                 services.AddScoped<IReadOnlyList<ILyricsFetchProvider>>(_ => new[] { _lrclib.Object, _netease.Object });

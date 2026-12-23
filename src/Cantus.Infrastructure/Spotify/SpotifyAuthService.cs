@@ -1,11 +1,10 @@
-using System.Collections.Concurrent;
-using System.Linq.Expressions;
 using Cantus.Core.Interfaces;
 using Cantus.Core.Logging;
 using Cantus.Core.Models;
 using Cantus.Infrastructure.Persistence;
 using Cantus.Infrastructure.Persistence.Entities;
 using Cantus.Infrastructure.Security;
+using Cantus.Infrastructure.Sessions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -17,9 +16,8 @@ public sealed class SpotifyAuthService : ISpotifyAuthService
 {
     private const int TOKEN_REFRESH_WINDOW_MINUTES = 2;
 
-    private static readonly TimeSpan LocalSessionRecheckInterval = TimeSpan.FromMinutes(1);
-    private static readonly ConcurrentDictionary<string, CachedSession> _sessionCache = new();
     private readonly CantusDbContext _dbContext;
+    private readonly ISessionService _sessions;
     private readonly ITokenEncryptionService _encryptionService;
     private readonly SpotifyOptions _options;
     private readonly ILogger<SpotifyAuthService> _logger;
@@ -28,6 +26,7 @@ public sealed class SpotifyAuthService : ISpotifyAuthService
 
     public SpotifyAuthService(
         CantusDbContext dbContext,
+        ISessionService sessions,
         ITokenEncryptionService encryptionService,
         IOptions<SpotifyOptions> options,
         ILogger<SpotifyAuthService> logger,
@@ -35,6 +34,7 @@ public sealed class SpotifyAuthService : ISpotifyAuthService
         TimeProvider? timeProvider = null)
     {
         _dbContext = dbContext;
+        _sessions = sessions;
         _encryptionService = encryptionService;
         _options = options.Value;
         _logger = logger;
@@ -119,10 +119,9 @@ public sealed class SpotifyAuthService : ISpotifyAuthService
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        _sessions.EvictCachedSession(sessionEntity.Id);
 
-        UserSession session = ToModel(sessionEntity, tokenResponse.AccessToken, tokenResponse.RefreshToken);
-        CacheSession(session);
-        return session;
+        return WithTokens(sessionEntity, tokenResponse.AccessToken, tokenResponse.RefreshToken);
     }
 
     public async Task<UserSession> RefreshTokenAsync(
@@ -163,76 +162,32 @@ public sealed class SpotifyAuthService : ISpotifyAuthService
         sessionEntity.UpdatedAtUtc = now;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        _sessions.EvictCachedSession(sessionEntity.Id);
 
-        UserSession session = ToModel(
+        return WithTokens(
             sessionEntity,
             refreshResponse.AccessToken,
             string.IsNullOrEmpty(refreshResponse.RefreshToken) ? rawRefreshToken : refreshResponse.RefreshToken);
-        CacheSession(session);
-        return session;
     }
 
-    public Task<UserSession?> GetSessionByIdAsync(
-        string sessionId,
-        CancellationToken cancellationToken = default)
-    {
-        // The cache is also keyed by Spotify user id, so a hit only counts when the
-        // cached session's own id matches.
-        return GetSessionCoreAsync(
-            sessionId,
-            cached => string.Equals(cached.Id, sessionId, StringComparison.Ordinal),
-            u => u.Id == sessionId,
-            cancellationToken);
-    }
-
-    public Task<UserSession?> GetSessionForUserAsync(
+    public async Task<UserSession?> GetSessionForUserAsync(
         string userId,
         CancellationToken cancellationToken = default)
     {
-        return GetSessionCoreAsync(
-            userId,
-            _ => true,
-            u => u.Id == userId || (u.SpotifyUserId != null && u.SpotifyUserId == userId),
-            cancellationToken);
-    }
-
-    private async Task<UserSession?> GetSessionCoreAsync(
-        string key,
-        Func<UserSession, bool> cacheEntryMatches,
-        Expression<Func<UserSessionEntity, bool>> entityMatches,
-        CancellationToken cancellationToken)
-    {
-        DateTimeOffset now = _timeProvider.GetUtcNow();
-        DateTimeOffset refreshThreshold = now.AddMinutes(TOKEN_REFRESH_WINDOW_MINUTES);
-        CachedSession? cached = _sessionCache.TryGetValue(key, out CachedSession? entry) && cacheEntryMatches(entry.Session)
-            ? entry
-            : null;
-
-        if (cached is not null && IsFresh(cached, now, refreshThreshold))
-        {
-            return cached.Session;
-        }
-
         UserSessionEntity? sessionEntity = await _dbContext.UserSessions
-            .FirstOrDefaultAsync(entityMatches, cancellationToken);
+            .FirstOrDefaultAsync(u => u.Id == userId || u.SpotifyUserId == userId, cancellationToken);
 
         if (sessionEntity is null)
         {
-            if (cached is not null)
-            {
-                _sessionCache.TryRemove(key, out _);
-            }
-
             return null;
         }
 
         if (sessionEntity.Kind == SessionKind.Local)
         {
-            UserSession localSession = ToModel(sessionEntity, accessToken: null, refreshToken: null);
-            CacheSession(localSession);
-            return localSession;
+            return sessionEntity.ToModel();
         }
 
+        DateTimeOffset refreshThreshold = _timeProvider.GetUtcNow().AddMinutes(TOKEN_REFRESH_WINDOW_MINUTES);
         if (sessionEntity.ExpiresAtUtc <= refreshThreshold)
         {
             try
@@ -249,9 +204,7 @@ public sealed class SpotifyAuthService : ISpotifyAuthService
             }
         }
 
-        UserSession loadedSession = ToModelDecrypted(sessionEntity);
-        CacheSession(loadedSession);
-        return loadedSession;
+        return ToModelDecrypted(sessionEntity);
     }
 
     public async Task<IReadOnlyList<UserSession>> GetAllSessionsAsync(
@@ -269,33 +222,6 @@ public sealed class SpotifyAuthService : ISpotifyAuthService
         return list;
     }
 
-    public async Task<SessionKind?> RevokeSessionAsync(
-        string sessionId,
-        CancellationToken cancellationToken = default)
-    {
-        UserSessionEntity? entity = await _dbContext.UserSessions
-            .FirstOrDefaultAsync(u => u.Id == sessionId, cancellationToken);
-
-        if (entity is null)
-        {
-            if (_sessionCache.TryGetValue(sessionId, out CachedSession? cached)
-                && string.Equals(cached.Session.Id, sessionId, StringComparison.Ordinal))
-            {
-                _sessionCache.TryRemove(sessionId, out _);
-            }
-
-            return null;
-        }
-
-        RemoveFromCache(entity.Id, entity.SpotifyUserId);
-        _dbContext.UserSessions.Remove(entity);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        // A reader that loaded the row before the delete committed may have cached it again.
-        RemoveFromCache(entity.Id, entity.SpotifyUserId);
-        return entity.Kind;
-    }
-
     private string ResolveClientId(string? userClientId)
     {
         string clientId = string.IsNullOrWhiteSpace(userClientId) ? _options.ClientId : userClientId;
@@ -307,88 +233,19 @@ public sealed class SpotifyAuthService : ISpotifyAuthService
         return clientId;
     }
 
-    public static void ClearCache()
-    {
-        _sessionCache.Clear();
-    }
-
-    /// <summary>
-    /// Drops a Session deleted outside this service (a pruned Local Session) from the shared cache,
-    /// so its id stops working as a credential at once.
-    /// </summary>
-    internal static void EvictCachedSession(string sessionId)
-    {
-        if (_sessionCache.TryRemove(sessionId, out CachedSession? cached) && cached.Session.SpotifyUserId is not null)
-        {
-            _sessionCache.TryRemove(cached.Session.SpotifyUserId, out _);
-        }
-    }
-
-    private static void RemoveFromCache(string sessionId, string? spotifyUserId)
-    {
-        _sessionCache.TryRemove(sessionId, out _);
-        if (spotifyUserId is not null)
-        {
-            _sessionCache.TryRemove(spotifyUserId, out _);
-        }
-    }
-
-    /// <summary>
-    /// A Spotify entry is fresh until its token nears expiry. A Local Session has no token, so
-    /// its entry is rechecked against the database every
-    /// <see cref="LocalSessionRecheckInterval"/>: a reader that loaded the row just before a
-    /// revoke or prune deleted it can cache it again after the eviction, and the recheck bounds
-    /// how long that stale entry keeps working as a credential.
-    /// </summary>
-    private static bool IsFresh(CachedSession cached, DateTimeOffset now, DateTimeOffset refreshThreshold) =>
-        cached.Session.Kind == SessionKind.Local
-            ? now - cached.CachedAtUtc < LocalSessionRecheckInterval
-            : cached.Session.ExpiresAtUtc > refreshThreshold;
-
-    internal static UserSession ToModel(UserSessionEntity entity, string? accessToken, string? refreshToken)
-    {
-        return new UserSession
-        {
-            Id = entity.Id,
-            Kind = entity.Kind,
-            SpotifyUserId = entity.SpotifyUserId,
-            DisplayName = entity.DisplayName,
-            Email = entity.Email,
-            ProfileImageUrl = entity.ProfileImageUrl,
-            AccessToken = accessToken,
-            RefreshToken = refreshToken,
-            ExpiresAtUtc = entity.ExpiresAtUtc,
-            CreatedAtUtc = entity.CreatedAtUtc,
-            UpdatedAtUtc = entity.UpdatedAtUtc
-        };
-    }
+    private static UserSession WithTokens(UserSessionEntity entity, string? accessToken, string? refreshToken) =>
+        entity.ToModel() with { AccessToken = accessToken, RefreshToken = refreshToken };
 
     private UserSession ToModelDecrypted(UserSessionEntity entity)
     {
         if (entity.Kind == SessionKind.Local)
         {
-            return ToModel(entity, accessToken: null, refreshToken: null);
+            return entity.ToModel();
         }
 
-        return ToModel(entity, DecryptOrNull(entity.EncryptedAccessToken), DecryptOrNull(entity.EncryptedRefreshToken));
+        return WithTokens(entity, DecryptOrNull(entity.EncryptedAccessToken), DecryptOrNull(entity.EncryptedRefreshToken));
     }
 
     private string? DecryptOrNull(string? cipherText) =>
         cipherText is null ? null : _encryptionService.Decrypt(cipherText);
-
-    /// <summary>
-    /// Caches under the Session id and, for a Spotify Session, the Spotify user id. Local
-    /// Sessions have no Spotify id, so they are never cached under a shared null key.
-    /// </summary>
-    private void CacheSession(UserSession session)
-    {
-        CachedSession entry = new(session, _timeProvider.GetUtcNow());
-        _sessionCache[session.Id] = entry;
-        if (session.SpotifyUserId is not null)
-        {
-            _sessionCache[session.SpotifyUserId] = entry;
-        }
-    }
-
-    private sealed record CachedSession(UserSession Session, DateTimeOffset CachedAtUtc);
 }

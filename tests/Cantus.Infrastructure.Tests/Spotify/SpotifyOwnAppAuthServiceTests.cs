@@ -2,7 +2,9 @@ using Cantus.Core.Models;
 using Cantus.Infrastructure.Persistence;
 using Cantus.Infrastructure.Persistence.Entities;
 using Cantus.Infrastructure.Security;
+using Cantus.Infrastructure.Sessions;
 using Cantus.Infrastructure.Spotify;
+using Cantus.Infrastructure.Tests.Sessions;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
@@ -15,12 +17,14 @@ using Xunit;
 namespace Cantus.Infrastructure.Tests.Spotify;
 
 /// <summary>Sign-in with the user's own Spotify app: which Client ID each Spotify call uses.</summary>
-[Collection(SpotifyAuthServiceCacheCollection.NAME)]
+[Collection(SessionCacheCollection.NAME)]
 public sealed class SpotifyOwnAppAuthServiceTests : IDisposable
 {
     private const string SERVER_CLIENT_ID = "0123456789abcdef0123456789abcdef";
     private const string OWN_CLIENT_ID = "fedcba9876543210fedcba9876543210";
     private const string REDIRECT_URI = "http://127.0.0.1:5000/api/auth/spotify/callback";
+    private const string SPOTIFY_USER_ID = "spotify-user";
+    private const string SPOTIFY_DISPLAY_NAME = "Listener";
 
     private readonly SqliteConnection _connection;
     private readonly CantusDbContext _dbContext;
@@ -38,7 +42,7 @@ public sealed class SpotifyOwnAppAuthServiceTests : IDisposable
 
     public void Dispose()
     {
-        SpotifyAuthService.ClearCache();
+        SessionService.ClearCache();
         _dbContext.Dispose();
         _connection.Dispose();
     }
@@ -122,10 +126,38 @@ public sealed class SpotifyOwnAppAuthServiceTests : IDisposable
         _tokenClient.RefreshRequests.Single().ClientId.Should().Be(OWN_CLIENT_ID);
     }
 
+    [Fact]
+    public async Task GetSessionForUserAsync_WithExpiredToken_RefreshesItFirst()
+    {
+        SpotifyAuthService service = CreateService(SERVER_CLIENT_ID);
+        await SeedSessionAsync("expired-session", "expired-user", spotifyClientId: null);
+
+        UserSession? session = await service.GetSessionForUserAsync("expired-session");
+
+        session!.AccessToken.Should().Be("refreshed-access");
+        _tokenClient.RefreshRequests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ExchangeCodeAsync_RelinkingACachedSession_ShowsTheNewProfileAtOnce()
+    {
+        SpotifyAuthService service = CreateService(SERVER_CLIENT_ID);
+        SessionService sessions = CreateSessionService();
+        await SeedSessionAsync("relinked-session", SPOTIFY_USER_ID, spotifyClientId: null);
+        (await sessions.GetSessionByIdAsync("relinked-session"))!.DisplayName.Should().Be(SPOTIFY_USER_ID);
+
+        await service.ExchangeCodeAsync("code", "verifier", REDIRECT_URI);
+
+        (await sessions.GetSessionByIdAsync("relinked-session"))!.DisplayName.Should().Be(SPOTIFY_DISPLAY_NAME);
+    }
+
+    private SessionService CreateSessionService() => new(_dbContext, TimeProvider.System);
+
     private SpotifyAuthService CreateService(string serverClientId)
     {
         return new SpotifyAuthService(
             _dbContext,
+            CreateSessionService(),
             _encryptionService,
             Options.Create(new SpotifyOptions { ClientId = serverClientId, RedirectUri = REDIRECT_URI }),
             NullLogger<SpotifyAuthService>.Instance,
@@ -170,7 +202,7 @@ public sealed class SpotifyOwnAppAuthServiceTests : IDisposable
 
         public Task<PrivateUser> GetCurrentUserAsync(string accessToken, CancellationToken cancellationToken)
         {
-            return Task.FromResult(new PrivateUser { Id = "spotify-user", DisplayName = "Listener" });
+            return Task.FromResult(new PrivateUser { Id = SPOTIFY_USER_ID, DisplayName = SPOTIFY_DISPLAY_NAME });
         }
 
         private static PKCETokenResponse Response(string accessToken) => new()

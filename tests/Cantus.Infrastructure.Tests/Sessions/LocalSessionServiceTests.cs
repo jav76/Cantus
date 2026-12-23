@@ -2,12 +2,8 @@ using Cantus.Core.Models;
 using Cantus.Infrastructure.Displays;
 using Cantus.Infrastructure.Persistence;
 using Cantus.Infrastructure.Persistence.Entities;
-using Cantus.Infrastructure.Security;
 using Cantus.Infrastructure.Sessions;
-using Cantus.Infrastructure.Spotify;
-using Cantus.Infrastructure.Tests.Spotify;
 using FluentAssertions;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -17,7 +13,7 @@ using Xunit;
 
 namespace Cantus.Infrastructure.Tests.Sessions;
 
-[Collection(SpotifyAuthServiceCacheCollection.NAME)]
+[Collection(SessionCacheCollection.NAME)]
 public sealed class LocalSessionServiceTests : IDisposable
 {
     private const int IDLE_EXPIRY_DAYS = 90;
@@ -39,7 +35,7 @@ public sealed class LocalSessionServiceTests : IDisposable
 
     public void Dispose()
     {
-        SpotifyAuthService.ClearCache();
+        SessionService.ClearCache();
         foreach (CantusDbContext context in _contexts)
         {
             context.Dispose();
@@ -118,7 +114,12 @@ public sealed class LocalSessionServiceTests : IDisposable
             LocalSessionCreateResult[] results = await Task.WhenAll(Enumerable.Range(0, REQUESTS).Select(i => Task.Run(async () =>
             {
                 await using CantusDbContext context = new(fileOptions);
-                LocalSessionService service = new(context, _time, Options.Create(_options), NullLogger<LocalSessionService>.Instance);
+                LocalSessionService service = new(
+                    context,
+                    new SessionService(context, _time),
+                    _time,
+                    Options.Create(_options),
+                    NullLogger<LocalSessionService>.Instance);
                 return await service.CreateAsync($"desktop-{i}");
             })));
 
@@ -166,15 +167,14 @@ public sealed class LocalSessionServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task PruneIdleAsync_EvictsThePrunedSessionFromTheAuthCache()
+    public async Task PruneIdleAsync_EvictsThePrunedSessionFromTheSessionCache()
     {
         string idle = await SeedAsync(SessionKind.Local, _time.GetUtcNow().AddDays(-IDLE_EXPIRY_DAYS - 1));
-        SpotifyAuthService auth = CreateAuthService();
-        (await auth.GetSessionByIdAsync(idle)).Should().NotBeNull();
+        (await CreateSessionService().GetSessionByIdAsync(idle)).Should().NotBeNull();
 
         await CreateService().PruneIdleAsync();
 
-        (await CreateAuthService().GetSessionByIdAsync(idle)).Should().BeNull();
+        (await CreateSessionService().GetSessionByIdAsync(idle)).Should().BeNull();
     }
 
     [Fact]
@@ -192,17 +192,12 @@ public sealed class LocalSessionServiceTests : IDisposable
     }
 
     private LocalSessionService CreateService() =>
-        new(Context(), _time, Options.Create(_options), NullLogger<LocalSessionService>.Instance);
+        new(Context(), CreateSessionService(), _time, Options.Create(_options), NullLogger<LocalSessionService>.Instance);
 
     private DisplayService CreateDisplayService() =>
         new(Context(), _time, NullLogger<DisplayService>.Instance);
 
-    private SpotifyAuthService CreateAuthService() =>
-        new(
-            Context(),
-            new DataProtectionTokenEncryptionService(new EphemeralDataProtectionProvider()),
-            Options.Create(new SpotifyOptions { ClientId = "client", ClientSecret = "secret" }),
-            NullLogger<SpotifyAuthService>.Instance);
+    private SessionService CreateSessionService() => new(Context(), _time);
 
     private CantusDbContext Context()
     {

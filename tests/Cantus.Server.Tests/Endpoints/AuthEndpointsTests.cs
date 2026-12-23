@@ -17,6 +17,7 @@ namespace Cantus.Server.Tests.Endpoints;
 public sealed class AuthEndpointsTests : IClassFixture<CantusWebApplicationFactory>
 {
     private readonly WebApplicationFactory<Program> _factory;
+    private readonly Mock<ISessionService> _mockSessions = new();
     private readonly Mock<ISpotifyAuthService> _mockAuthService = new();
 
     public AuthEndpointsTests(CantusWebApplicationFactory factory)
@@ -25,6 +26,7 @@ public sealed class AuthEndpointsTests : IClassFixture<CantusWebApplicationFacto
         {
             builder.ConfigureTestServices(services =>
             {
+                services.AddScoped(_ => _mockSessions.Object);
                 services.AddScoped(_ => _mockAuthService.Object);
             });
         });
@@ -69,7 +71,7 @@ public sealed class AuthEndpointsTests : IClassFixture<CantusWebApplicationFacto
     {
         HttpClient client = _factory.CreateClient();
 
-        _mockAuthService
+        _mockSessions
             .Setup(a => a.GetSessionByIdAsync("sess-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UserSession
             {
@@ -110,7 +112,7 @@ public sealed class AuthEndpointsTests : IClassFixture<CantusWebApplicationFacto
     {
         HttpClient client = _factory.CreateClient();
 
-        _mockAuthService
+        _mockSessions
             .Setup(a => a.GetSessionByIdAsync("sess-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UserSession
             {
@@ -146,7 +148,7 @@ public sealed class AuthEndpointsTests : IClassFixture<CantusWebApplicationFacto
     {
         HttpClient client = _factory.CreateClient();
 
-        _mockAuthService
+        _mockSessions
             .Setup(a => a.RevokeSessionAsync("sess-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(SessionKind.Spotify);
 
@@ -155,7 +157,7 @@ public sealed class AuthEndpointsTests : IClassFixture<CantusWebApplicationFacto
         HttpResponseMessage response = await client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        _mockAuthService.Verify(a => a.RevokeSessionAsync("sess-1", It.IsAny<CancellationToken>()), Times.Once);
+        _mockSessions.Verify(a => a.RevokeSessionAsync("sess-1", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -218,7 +220,7 @@ public sealed class AuthEndpointsTests : IClassFixture<CantusWebApplicationFacto
     {
         HttpClient client = _factory.CreateClient();
 
-        _mockAuthService
+        _mockSessions
             .Setup(a => a.RevokeSessionAsync("sess-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(SessionKind.Spotify);
 
@@ -238,7 +240,7 @@ public sealed class AuthEndpointsTests : IClassFixture<CantusWebApplicationFacto
         HttpResponseMessage response = await client.DeleteAsync("/api/auth/sessions/sess-1");
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        _mockAuthService.Verify(
+        _mockSessions.Verify(
             a => a.RevokeSessionAsync("sess-1", It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -254,7 +256,7 @@ public sealed class AuthEndpointsTests : IClassFixture<CantusWebApplicationFacto
         HttpResponseMessage response = await client.SendAsync(message);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        _mockAuthService.Verify(
+        _mockSessions.Verify(
             a => a.RevokeSessionAsync("victim-session", It.IsAny<CancellationToken>()),
             Times.Never);
     }

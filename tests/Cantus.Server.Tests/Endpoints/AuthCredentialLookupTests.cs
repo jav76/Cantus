@@ -15,7 +15,7 @@ namespace Cantus.Server.Tests.Endpoints;
 
 /// <summary>
 /// Request credentials resolve a session by its exact session id only. These tests use
-/// the real auth service so they cover both the database and the in-memory cache.
+/// the real Session service so they cover both the database and the in-memory cache.
 /// </summary>
 public sealed class AuthCredentialLookupTests : IClassFixture<CantusWebApplicationFactory>, IDisposable
 {
@@ -33,7 +33,7 @@ public sealed class AuthCredentialLookupTests : IClassFixture<CantusWebApplicati
         {
             builder.ConfigureTestServices(services =>
             {
-                services.AddScoped<ISpotifyAuthService>(_ => _store.CreateAuthService());
+                services.AddScoped<ISessionService>(_ => _store.CreateSessionService());
                 services.AddScoped(_ => _mockCacheRepo.Object);
             });
         });

@@ -1,9 +1,9 @@
+using Cantus.Core.Interfaces;
 using Cantus.Core.Logging;
 using Cantus.Core.Models;
 using Cantus.Infrastructure.Displays;
 using Cantus.Infrastructure.Persistence;
 using Cantus.Infrastructure.Persistence.Entities;
-using Cantus.Infrastructure.Spotify;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -17,17 +17,20 @@ public sealed class LocalSessionService : ILocalSessionService
     private static readonly SemaphoreSlim _createGate = new(1, 1);
 
     private readonly CantusDbContext _dbContext;
+    private readonly ISessionService _sessions;
     private readonly TimeProvider _timeProvider;
     private readonly IOptions<LocalSessionOptions> _options;
     private readonly ILogger<LocalSessionService> _logger;
 
     public LocalSessionService(
         CantusDbContext dbContext,
+        ISessionService sessions,
         TimeProvider timeProvider,
         IOptions<LocalSessionOptions> options,
         ILogger<LocalSessionService> logger)
     {
         _dbContext = dbContext;
+        _sessions = sessions;
         _timeProvider = timeProvider;
         _options = options;
         _logger = logger;
@@ -87,7 +90,7 @@ public sealed class LocalSessionService : ILocalSessionService
         _logger.LogInformation("Created Local Session {SessionRef}", SessionLogRef.For(entity.Id));
         return new LocalSessionCreateResult(
             LocalSessionCreateStatus.Created,
-            SpotifyAuthService.ToModel(entity, accessToken: null, refreshToken: null),
+            entity.ToModel(),
             pruned);
     }
 
@@ -130,7 +133,7 @@ public sealed class LocalSessionService : ILocalSessionService
 
         foreach (string id in idleIds)
         {
-            SpotifyAuthService.EvictCachedSession(id);
+            _sessions.EvictCachedSession(id);
         }
 
         _logger.LogInformation("Pruned {Count} idle Local Sessions", deleted);
