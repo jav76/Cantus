@@ -1,5 +1,8 @@
 # Connect Spotify
 
+!!! warning "Spotify support ends in the next release"
+    The next release removes Spotify sign-in and Spotify tracking. After that, playback comes only from [this computer's players](local-players.md), on Linux. See the [notice in the README](https://github.com/jav76/Cantus#readme) for the timing and what works on each platform.
+
 Cantus reads your playback through Spotify's sign-in. Select **Connect Spotify** in the header (an icon on small screens), or **Connect** under **Account** on the track card or the **Sync & Info** tab. The desktop app opens the sign-in in your browser and offers **Return to Desktop App** when it is done.
 
 !!! tip "No Spotify account?"
