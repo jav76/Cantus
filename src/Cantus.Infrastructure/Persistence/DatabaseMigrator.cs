@@ -54,15 +54,7 @@ public static class DatabaseMigrator
 
         try
         {
-            using SqliteConnection source = new(connectionString);
-            using SqliteConnection destination = new(new SqliteConnectionStringBuilder
-            {
-                DataSource = backupPath,
-                Pooling = false
-            }.ToString());
-            source.Open();
-            destination.Open();
-            source.BackupDatabase(destination);
+            CopyDatabase(connectionString, backupPath);
         }
         catch (Exception ex)
         {
@@ -100,17 +92,31 @@ public static class DatabaseMigrator
         return Path.GetFullPath(builder.DataSource);
     }
 
+    internal static void CopyDatabase(string connectionString, string targetPath)
+    {
+        using SqliteConnection source = new(connectionString);
+        using SqliteConnection destination = new(new SqliteConnectionStringBuilder
+        {
+            DataSource = targetPath,
+            Pooling = false
+        }.ToString());
+        source.Open();
+        destination.Open();
+        source.BackupDatabase(destination);
+    }
+
+    internal static string[] FindBackups(string databasePath)
+    {
+        string? directory = Path.GetDirectoryName(databasePath);
+        return directory is null
+            ? []
+            : Directory.GetFiles(directory, $"{Path.GetFileName(databasePath)}{BACKUP_INFIX}*{BACKUP_SUFFIX}");
+    }
+
     /// <summary>Migration ids start with a timestamp, so ordering by name orders by age.</summary>
     private static void PruneOldBackups(string databasePath, ILogger logger)
     {
-        string? directory = Path.GetDirectoryName(databasePath);
-        if (directory is null)
-        {
-            return;
-        }
-
-        string pattern = $"{Path.GetFileName(databasePath)}{BACKUP_INFIX}*{BACKUP_SUFFIX}";
-        IEnumerable<string> stale = Directory.GetFiles(directory, pattern)
+        IEnumerable<string> stale = FindBackups(databasePath)
             .OrderByDescending(path => Path.GetFileName(path), StringComparer.Ordinal)
             .Skip(BACKUPS_TO_KEEP);
 
@@ -120,15 +126,17 @@ public static class DatabaseMigrator
         }
     }
 
-    private static void TryDelete(string path, ILogger logger)
+    internal static bool TryDelete(string path, ILogger logger)
     {
         try
         {
             File.Delete(path);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Could not delete database backup {BackupPath}", path);
+            return false;
         }
     }
 }
