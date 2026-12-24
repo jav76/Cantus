@@ -216,14 +216,17 @@ public sealed class SpotifyOwnAppEndpointTests : IClassFixture<CantusWebApplicat
     }
 
     [Theory]
-    [InlineData(false, null, false, false)]
-    [InlineData(false, JOIN_CODE, false, false)]
-    [InlineData(true, null, true, false)]
-    [InlineData(true, "   ", true, false)]
-    [InlineData(true, JOIN_CODE, true, true)]
+    [InlineData(false, null, false, false, false)]
+    [InlineData(false, JOIN_CODE, false, false, false)]
+    [InlineData(true, null, false, true, true)]
+    [InlineData(true, "   ", false, true, true)]
+    [InlineData(true, null, true, true, false)]
+    [InlineData(true, JOIN_CODE, false, true, true)]
+    [InlineData(true, JOIN_CODE, true, true, true)]
     public async Task SetupInfo_ReportsLocalSessionsAndWhetherAJoinCodeIsNeeded(
         bool enabled,
         string? joinCode,
+        bool allowWithoutJoinCode,
         bool expectedEnabled,
         bool expectedJoinCodeRequired)
     {
@@ -231,6 +234,7 @@ public sealed class SpotifyOwnAppEndpointTests : IClassFixture<CantusWebApplicat
         {
             options.Enabled = enabled;
             options.JoinCode = joinCode;
+            options.AllowWithoutJoinCode = allowWithoutJoinCode;
         });
 
         HttpResponseMessage response = await client.GetAsync("/api/auth/spotify/setup");
@@ -244,15 +248,15 @@ public sealed class SpotifyOwnAppEndpointTests : IClassFixture<CantusWebApplicat
     }
 
     [Fact]
-    public async Task SetupInfo_ByDefault_ReportsLocalSessionsOff()
+    public async Task SetupInfo_ByDefault_ReportsLocalSessionsOnWithAJoinCode()
     {
         HttpClient client = CreateClient(SERVER_CLIENT_ID, allowUserClientIds: null);
 
         HttpResponseMessage response = await client.GetAsync("/api/auth/spotify/setup");
 
         string body = await response.Content.ReadAsStringAsync();
-        body.Should().Contain("\"localSessionsEnabled\":false");
-        body.Should().Contain("\"localSessionJoinCodeRequired\":false");
+        body.Should().Contain("\"localSessionsEnabled\":true");
+        body.Should().Contain("\"localSessionJoinCodeRequired\":true");
     }
 
     private HttpClient CreateClient(

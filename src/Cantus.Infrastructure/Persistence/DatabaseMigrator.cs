@@ -74,7 +74,7 @@ public static class DatabaseMigrator
         return backupPath;
     }
 
-    internal static string? GetDatabaseFilePath(string? connectionString)
+    public static string? GetDatabaseFilePath(string? connectionString)
     {
         if (string.IsNullOrWhiteSpace(connectionString))
         {

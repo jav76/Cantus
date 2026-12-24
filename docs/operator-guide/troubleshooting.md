@@ -165,6 +165,6 @@ Recreating the container also removes the rolling log files, which live in its t
 ## 9. This Computer's Players
 
 ### Symptom: The Linux desktop app only offers **Connect Spotify**, with no **This computer** option
-- **Cause**: Local Sessions are off on the server, which is the default. The option also needs the desktop app on Linux, where it reads players through MPRIS. The web app and the Windows and macOS apps never show it.
+- **Cause**: Local Sessions are turned off on the server, or it runs v0.8.0 or older, where they are off by default. The option also needs the desktop app on Linux, where it reads players through MPRIS. The web app and the Windows and macOS apps never show it.
 - **Check**: `curl https://cantus.yourdomain.com/api/auth/spotify/setup` and look for `"localSessionsEnabled":true`.
-- **Fix**: Set `LocalSessions__Enabled=true` on the server (the repository's `docker-compose.yml` has it commented out) and recreate the container. On an internet-facing server, also set `LocalSessions__JoinCode`. See [Let People Use Their Own Players](self-hosting.md#6-let-people-use-their-own-players).
+- **Fix**: Remove `LocalSessions__Enabled=false` from the server's settings and recreate the container. People then need the join code from the server's log. See [Let People Use Their Own Players](self-hosting.md#6-let-people-use-their-own-players).

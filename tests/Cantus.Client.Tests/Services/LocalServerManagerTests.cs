@@ -57,6 +57,7 @@ public sealed class LocalServerManagerTests
         launch.Environment["ASPNETCORE_URLS"].Should().Be(LOCAL_URL);
         launch.Environment["DATA_DIR"].Should().Be(fixture.Bundle.DataDirectory);
         launch.Environment["ConnectionStrings__CantusDatabase"].Should().Be($"Data Source={fixture.Bundle.DatabasePath}");
+        launch.Environment["LocalSessions__AllowWithoutJoinCode"].Should().Be("true", "only this computer can reach it");
         launch.Arguments.Should().Equal("--contentRoot", fixture.Bundle.ServerDirectory);
         fixture.State.ControlToken.Should().Be(launch.ControlToken).And.HaveLength(64);
     }

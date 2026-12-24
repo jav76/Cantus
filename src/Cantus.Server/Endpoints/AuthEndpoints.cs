@@ -509,7 +509,7 @@ public static class AuthEndpoints
 
     /// <summary>
     /// Creates a Local Session: no Spotify account, playback published by the desktop client.
-    /// Off unless the operator enables it; optionally gated by a join code compared in constant time.
+    /// Needs the join code, compared in constant time, unless the operator allows creating one without.
     /// </summary>
     private static async Task<IResult> HandleCreateLocalSession(
         [FromBody] LocalSessionRequestDto? request,

@@ -132,7 +132,11 @@ public sealed class PlaybackHubLocalPublishTests : IClassFixture<CantusWebApplic
     {
         await using DisplayTestHost disabled = new(
             _factory,
-            configureServices: services => services.AddScoped(_ => Mock.Of<ILyricsProvider>()));
+            configureServices: services =>
+            {
+                services.AddScoped(_ => Mock.Of<ILyricsProvider>());
+                services.Configure<LocalSessionOptions>(options => options.Enabled = false);
+            });
         UserSessionEntity local = await disabled.Store.SeedLocalSessionAsync("Desktop");
         HubConnection owner = await disabled.ConnectAsync(local.Id);
 

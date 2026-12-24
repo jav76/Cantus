@@ -23,13 +23,20 @@ public sealed class LocalSessionOptions : IValidatableObject
     /// credentials (to view, manage Displays and log out) until they expire after
     /// <see cref="IdleExpiryDays"/> or are revoked.
     /// </summary>
-    public bool Enabled { get; set; }
+    public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// When set, creating a Local Session requires this code. Blank means no code. A set code
-    /// must be at least <see cref="MIN_JOIN_CODE_LENGTH"/> characters.
+    /// The code needed to create a Local Session. When blank, the server fills in one it generates,
+    /// unless <see cref="AllowWithoutJoinCode"/> is on. A set code must be at least
+    /// <see cref="MIN_JOIN_CODE_LENGTH"/> characters.
     /// </summary>
     public string? JoinCode { get; set; }
+
+    /// <summary>
+    /// Lets anyone who can reach the server create a Local Session when no <see cref="JoinCode"/> is
+    /// set. For servers only one computer can reach. A set code still applies.
+    /// </summary>
+    public bool AllowWithoutJoinCode { get; set; }
 
     /// <summary>Local Session creations allowed per client address per window.</summary>
     [Range(1, int.MaxValue)]

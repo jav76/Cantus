@@ -133,15 +133,24 @@ For a bind mount such as `./data:/app/data`, run `sudo chown -R 1654:1654 ./data
 
 ## 6. Let People Use Their Own Players
 
-The Linux desktop app can show lyrics for what a media player on the user's computer plays, with no Spotify account (see [Use this computer's players](../user-guide/local-players.md)). This creates a Local Session on your server. It is off by default; the repository's `docker-compose.yml` has both settings commented out (the join code is read from `.env`):
+The Linux desktop app can show lyrics for what a media player on the user's computer plays, with no Spotify account (see [Use this computer's players](../user-guide/local-players.md)). This creates a Local Session on your server, and needs a **join code** that you give to the people who may use it.
 
-```yaml
-    environment:
-      - LocalSessions__Enabled=true
-      - LocalSessions__JoinCode=choose-a-long-code
+!!! note "From v0.9.0"
+    On v0.8.0 and older, Local Sessions are off and no code is generated. Set both `LocalSessions__Enabled=true` and `LocalSessions__JoinCode` there.
+
+The server generates a code at first start and writes it to its log at every start:
+
+```bash
+docker compose logs cantus | grep "Join code"
 ```
 
-!!! warning "Set a join code on internet-facing servers"
-    Without `LocalSessions__JoinCode`, anyone who can reach the server can create a Local Session and start lyrics lookups, with no Spotify allowlist in the way. A join code (at least 8 characters) limits that to people you give it to. Creation is also rate limited per client address, so behind a reverse proxy configure [forwarded headers](../reference/configuration.md#reverse-proxy-trust-forwardedheaders), or every user shares the proxy's limit.
+The code is kept as `join-code` in the data folder, so updates and new containers don't change it. To choose your own, set `LocalSessions__JoinCode` (at least 8 characters); the repository's `docker-compose.yml` reads it from `.env`. A code you set is not logged.
 
-Local Sessions unused for `LocalSessions__IdleExpiryDays` (90 days) are deleted with their Displays the next time someone creates a Local Session. Turning `LocalSessions__Enabled` off again stops new Local Sessions and stops existing ones from sending playback; they can still sign out, and none expire while it stays off. All settings are in the [Configuration Reference](../reference/configuration.md#local-sessions-localsessions).
+To change the code, set another one, or delete the `join-code` file, then restart. People who already joined stay signed in.
+
+Creation is also rate limited per client address, so behind a reverse proxy configure [forwarded headers](../reference/configuration.md#reverse-proxy-trust-forwardedheaders), or every user shares the proxy's limit.
+
+!!! note "Upgrading with Local Sessions on and no join code"
+    A blank `LocalSessions__JoinCode` used to mean that no code was needed. New Local Sessions now need the generated one. Set `LocalSessions__AllowWithoutJoinCode=true` to keep the old behavior, but only on a server that nobody else can reach.
+
+Local Sessions unused for `LocalSessions__IdleExpiryDays` (90 days) are deleted with their Displays the next time someone creates a Local Session. Setting `LocalSessions__Enabled=false` stops new Local Sessions and stops existing ones from sending playback; they can still sign out, and none expire while it stays off. All settings are in the [Configuration Reference](../reference/configuration.md#local-sessions-localsessions).

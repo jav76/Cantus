@@ -65,12 +65,13 @@ Settings for [pairing a Display](rest-api.md#display-endpoints). Values outside 
 | **`DisplayPairing__RateLimitWindowSeconds`** | `int` | `60` | Length of the fixed rate limit window in seconds (1 to 3600). | No |
 
 ### Local Sessions (`LocalSessions`)
-Settings for [Local Sessions](../operator-guide/self-hosting.md#6-let-people-use-their-own-players), which show what a desktop app's own players are playing, with no Spotify account. Values outside the allowed range stop the server at startup.
+Settings for [Local Sessions](../operator-guide/self-hosting.md#6-let-people-use-their-own-players), which show what a desktop app's own players are playing, with no Spotify account. Values outside the allowed range stop the server at startup. The defaults for `Enabled` and `JoinCode` are from v0.9.0; before that, Local Sessions were off and no code was generated.
 
 | Variable | Type | Default | Description | Required |
 | :--- | :---: | :---: | :--- | :---: |
-| **`LocalSessions__Enabled`** | `bool` | `false` | Allows creating Local Sessions and publishing playback from them. Turning it off stops both; existing Local Sessions stay valid for viewing, managing Displays and signing out. They are not expired while it is off (see `IdleExpiryDays`). | No |
-| **`LocalSessions__JoinCode`** | `string` | *(empty)* | Code required to create a Local Session. Blank means no code. A set code must be at least 8 characters. It is never sent to clients. Set one on internet-facing servers. | Recommended |
+| **`LocalSessions__Enabled`** | `bool` | `true` | Allows creating Local Sessions and publishing playback from them. Turning it off stops both, and the server logs a warning at start; existing Local Sessions stay valid for viewing, managing Displays and signing out. They are not expired while it is off (see `IdleExpiryDays`). | No |
+| **`LocalSessions__JoinCode`** | `string` | *(generated)* | Code required to create a Local Session. A set code must be at least 8 characters. When blank, the server generates a 12-character code at first start, saves it as `join-code` in its data folder (`DATA_DIR`, or the database's folder) and writes it to the log at every start. Delete that file and restart for a new code. The code is never sent to clients. | No |
+| **`LocalSessions__AllowWithoutJoinCode`** | `bool` | `false` | Lets anyone who can reach the server create a Local Session when `JoinCode` is blank; no code is generated. Only for servers that nobody else can reach. The server bundled with the desktop app uses it. A set `JoinCode` still applies. | No |
 | **`LocalSessions__RateLimitPermitLimit`** | `int` | `5` | Local Session creations allowed per client address per window (at least 1). IPv6 addresses in the same `/64` count as one client. Over the limit returns `429`. | No |
 | **`LocalSessions__RateLimitWindowSeconds`** | `int` | `600` | Length of the fixed creation rate limit window in seconds (1 to 86400). | No |
 | **`LocalSessions__MaxSessions`** | `int` | `500` | Most Local Sessions stored at once (at least 1). Further creations get `503`. | No |
@@ -188,7 +189,7 @@ CANTUS_SERVER_URL=https://lyrics.example.com ./Cantus-Linux-x64.AppImage
 > The WebAssembly client ignores both options: it is served by the Cantus server, so it always connects back to its own origin and uses the build's default log profile.
 
 ### Environment Variable: `CANTUS_LOCAL_JOIN_CODE` (Desktop client only)
-Prefills the join code when you choose **Use this computer's players** on a server that requires one (`LocalSessions__JoinCode`). Optional: without it, Cantus asks for the code. See [Use This Computer's Players](../user-guide/local-players.md).
+Prefills the join code when you choose **Use this computer's players** on a server that requires one. Optional: without it, Cantus asks for the code. See [Use This Computer's Players](../user-guide/local-players.md).
 
 ### Setting: `LocalServer__ControlToken` (set by the desktop app)
 The desktop app sets this when it starts its bundled server. While it is set, `POST /api/local-server/shutdown` stops the server for a caller on this computer that sends the same value in `X-Cantus-Local-Token`. Leave it unset on a server you run yourself: the endpoint then does not exist.
