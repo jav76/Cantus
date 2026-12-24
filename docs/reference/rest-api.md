@@ -55,7 +55,7 @@ Describes how this server signs in to Spotify. The **Connect Spotify** screen us
   - `redirectUri`: the callback this server would send to Spotify for the current request.
   - `redirectUriAccepted`: `false` when Spotify will refuse that callback (plain `http` on anything but a loopback IP literal, which includes `localhost` and LAN addresses).
   - `localSessionsEnabled`: `LocalSessions__Enabled`. When `true`, the Linux desktop app offers **Use this computer's players**.
-  - `localSessionJoinCodeRequired`: `true` when Local Sessions are enabled and `LocalSessions__JoinCode` is set, so the client asks for the code before calling [`POST /api/auth/local`](#post-apiauthlocal). The code itself is never sent.
+  - `localSessionJoinCodeRequired`: `true` when Local Sessions are enabled and need a join code (set or generated), so the client asks for the code before calling [`POST /api/auth/local`](#post-apiauthlocal). The code itself is never sent.
 
 ---
 
@@ -92,7 +92,7 @@ Rate limited per client address: 5 requests per 600 seconds by default, counted 
 { "displayName": "jaret-desktop", "joinCode": "choose-a-long-code" }
 ```
   - `displayName` (`string`, required): the Session's name, usually the computer's name. Trimmed, then 1 to 64 characters.
-  - `joinCode` (`string`, optional): required when the server sets `LocalSessions__JoinCode`. Compared in constant time.
+  - `joinCode` (`string`, optional): required unless the server sets `LocalSessions__AllowWithoutJoinCode` and no code. Compared in constant time.
 - **Behavior**: first deletes Local Sessions idle for longer than `LocalSessions__IdleExpiryDays` (with their Displays, as on [logout](#post-apiauthlogout)), then creates the Session and sets the `cantus_session_id` cookie (HTTP-only, 30 days), like the OAuth callback.
 - **Response `200 OK`**: one Session object, shaped like an item of [`GET /api/auth/sessions`](#get-apiauthsessions), with `kind: "Local"` and `spotifyUserId`, `email` and `profileImageUrl` set to `null`. Its `id` is the Session credential.
 - **Errors** (`{ "error": "<code>" }`, checked in this order):

@@ -44,7 +44,7 @@ Full documentation is hosted at [cantus.docs.jav26122.net](https://cantus.docs.j
 - **Adaptive Polling**: Dynamically adjusts Spotify polling cadence (4.0s baseline playing, 2.5s/1.2s track-end acceleration, graduated backoff when paused/idle, and 20s background tab throttling) and halts polling when zero viewers are connected to conserve API quota.
 - **Multi-Tier Lyrics Resolution**: SQLite cache first, then LRCLIB, then the optional NetEase fallback, with negative caching for tracks no provider has. See [Lyrics Providers](#lyrics-providers).
 - **Find a Song by Lyrics**: Type a line you half remember. Cantus fuzzy-searches the lyrics it already has, falls back to NetEase and LRCLIB lyric search within rate limits, and lets you play or queue the best guess on Spotify.
-- **This Computer's Players**: On Linux, the desktop app can follow a local media player (MPRIS) instead of Spotify, with no Spotify account, when the server enables `LocalSessions__Enabled`.
+- **This Computer's Players**: On Linux, the desktop app can follow a local media player (MPRIS) instead of Spotify, with no Spotify account. The server writes the join code it needs to its log.
 - **Playback Controls**: Play/pause, skip, seek, shuffle, repeat, and volume from any display (Spotify Premium required).
 - **Cross-Platform Client**: Uno Platform application supporting WebAssembly (modern web browsers and smart TVs) alongside native Linux, Windows, and macOS desktop targets.
 - **Dynamic Theming**: Extracts complementary palettes and ambient gradients from active album artwork in real time, alongside fixed themes.
@@ -101,8 +101,9 @@ services:
       - Spotify__ClientId=your_spotify_client_id_here
       - CANTUS_HOST_URL=http://127.0.0.1:5000
       - ASPNETCORE_ENVIRONMENT=Production
-      # Optional: this computer's players on the Linux desktop app (see Configuration Reference)
-      # - LocalSessions__Enabled=true
+      # Optional: your own join code for this computer's players on the Linux desktop app.
+      # Without it, the server generates one and writes it to its log (from v0.9.0;
+      # on v0.8.0, also set LocalSessions__Enabled=true).
       # - LocalSessions__JoinCode=choose-a-long-code
     volumes:
       - cantus_data:/app/data
@@ -152,8 +153,8 @@ Cantus is configured through environment variables or `appsettings.json`. The mo
 | `Spotify__AllowUserClientIds` | No | Unset | Lets users sign in with their own Spotify app. Unset means only when `Spotify__ClientId` is unset. |
 | `CANTUS_HOST_URL` | Recommended | Unset | Public URL used to build the Spotify OAuth callback. When unset, Cantus uses the request's address. |
 | `ASPNETCORE_ENVIRONMENT` | No | `Production` | ASP.NET Core environment profile (`Production` or `Development`). |
-| `LocalSessions__Enabled` | No | `false` | Lets the Linux desktop app follow this computer's media players (Local Sessions) with no Spotify account. |
-| `LocalSessions__JoinCode` | Recommended with Local Sessions | Unset | Code needed to create a Local Session (8+ characters). Set it on internet-facing servers, or anyone who can reach the server can start lyrics lookups. |
+| `LocalSessions__Enabled` | No | `true` (v0.8.0: `false`) | Lets the Linux desktop app follow this computer's media players (Local Sessions) with no Spotify account. |
+| `LocalSessions__JoinCode` | No | Generated (v0.8.0: none) | Code needed to create a Local Session (8+ characters). When unset, the server generates one, saves it in its data folder and writes it to the log at each start. |
 | `DATA_DIR` | No | `/app/data` if it exists | Parent directory of the Data Protection key ring (`keys/`). The database path is set by `ConnectionStrings__CantusDatabase`. |
 | `ConnectionStrings__CantusDatabase` | No | `Data Source=/app/data/cantus.db` (container) | SQLite connection string. |
 | `Lrclib__BaseUrl` | No | `https://lrclib.net` | Base endpoint for external LRCLIB lyrics lookups. |
@@ -215,7 +216,7 @@ Then open `http://127.0.0.1:5000`. Without `ASPNETCORE_ENVIRONMENT=Development`,
 dotnet run --project src/Cantus.Client/Cantus.Client/Cantus.Client.csproj -f net10.0-desktop
 ```
 
-On first launch it asks for the server address; skip to use `http://127.0.0.1:5000`. Change it later under **Server** in the settings, or add `-- --server-url <address>` to override it for one launch. To follow this computer's players instead of Spotify, the server needs `LocalSessions__Enabled=true`; set `CANTUS_LOCAL_JOIN_CODE` to prefill the server's join code.
+On first launch it asks for the server address; skip to use `http://127.0.0.1:5000`. Change it later under **Server** in the settings, or add `-- --server-url <address>` to override it for one launch. To follow this computer's players instead of Spotify, enter the join code from the server's log, or set `CANTUS_LOCAL_JOIN_CODE` to prefill it.
 
 ### Publishing the WebAssembly Client
 

@@ -17,8 +17,8 @@ using Xunit;
 namespace Cantus.Server.Tests.Endpoints;
 
 /// <summary>
-/// <c>POST /api/auth/local</c>: off by default, optionally gated by a join code, rate limited
-/// per client address and capped. A created Session is a credential like a Spotify one.
+/// <c>POST /api/auth/local</c>: gated by a join code unless the operator allows creating one
+/// without, rate limited per client address and capped. A created Session is a credential like a Spotify one.
 /// </summary>
 public sealed class LocalSessionEndpointTests : IClassFixture<CantusWebApplicationFactory>
 {
@@ -33,9 +33,23 @@ public sealed class LocalSessionEndpointTests : IClassFixture<CantusWebApplicati
     }
 
     [Fact]
-    public async Task Create_ByDefault_IsForbiddenBecauseLocalSessionsAreDisabled()
+    public async Task Create_ByDefault_NeedsTheGeneratedJoinCode()
     {
         await using DisplayTestHost host = new(_factory);
+        string code = host.Factory.Services.GetRequiredService<GeneratedJoinCode>().Value;
+
+        HttpResponseMessage without = await PostAsync(host, "Desktop");
+        HttpResponseMessage with = await PostAsync(host, "Desktop", code);
+
+        without.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await ErrorOf(without)).Should().Be(AuthEndpoints.ERROR_JOIN_CODE_REQUIRED);
+        with.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Create_WhenLocalSessionsAreOff_IsForbidden()
+    {
+        await using DisplayTestHost host = CreateHost(options => options.Enabled = false);
 
         HttpResponseMessage response = await PostAsync(host, "Desktop");
 
@@ -242,7 +256,7 @@ public sealed class LocalSessionEndpointTests : IClassFixture<CantusWebApplicati
     {
         return new DisplayTestHost(_factory, configureServices: services => services.Configure<LocalSessionOptions>(options =>
         {
-            options.Enabled = true;
+            options.AllowWithoutJoinCode = true;
             configure?.Invoke(options);
         }));
     }

@@ -18,7 +18,7 @@ _Avoid_: poller (that term means the server's Spotify polling), host, broadcaste
 **Playback source**: Where a playback state came from: `Spotify` (the server polled the Spotify Web API) or `Local` (a Publisher sent it).
 _Avoid_: provider (that term means a lyrics provider), origin, backend
 
-**Join code**: An optional secret the server's operator sets that a person must enter to create a Local Session. It is not a pairing code, which approves a Display.
+**Join code**: A secret a person must enter to create a Local Session. The server generates one unless its operator sets their own. It is not a pairing code, which approves a Display.
 _Avoid_: pairing code, invite code, password
 
 **Track key**: The id the server stores lyrics, overrides and offsets under. It is the Spotify track id for Spotify playback, and a key derived from artist, title and duration (starting `local:`) for Local playback.

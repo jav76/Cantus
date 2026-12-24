@@ -98,7 +98,7 @@ builder.Services.AddSingleton<IHostUrlResolver, HostUrlResolver>();
 builder.Services.AddSingleton<ISessionTokenResolver, SessionTokenResolver>();
 builder.Services.AddScoped<ICredentialResolver, CredentialResolver>();
 builder.Services.AddDisplayPairing(builder.Configuration);
-builder.Services.AddLocalSessions(builder.Configuration);
+builder.Services.AddLocalSessions(builder.Configuration, dataDir);
 builder.Services.AddSongLookup();
 builder.Services.AddScoped<SongPlaybackService>();
 builder.Services.AddScoped<ISongPlaybackService>(sp =>
@@ -152,6 +152,7 @@ app.UseForwardedHeaders();
 
 // 12. Ensure Database Directory Exists & Run Migrations
 app.Services.MigrateCantusDatabase();
+app.Services.LogLocalSessionAccess();
 
 // 13. OpenAPI Endpoints
 if (app.Environment.IsDevelopment())

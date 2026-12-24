@@ -11,7 +11,8 @@ public sealed record LocalServerLaunch(LocalServerBundle Bundle, string BaseUrl,
 
     /// <summary>
     /// The server's settings for a per-user install: loopback only, data under the user's profile,
-    /// and this computer's players allowed, since nothing off this computer can reach the server.
+    /// and this computer's players allowed without a join code, since nothing off this computer can
+    /// reach the server.
     /// </summary>
     public IReadOnlyDictionary<string, string> Environment => new Dictionary<string, string>
     {
@@ -21,6 +22,7 @@ public sealed record LocalServerLaunch(LocalServerBundle Bundle, string BaseUrl,
         ["ConnectionStrings__CantusDatabase"] = $"Data Source={Bundle.DatabasePath}",
         ["LocalServer__ControlToken"] = ControlToken,
         ["LocalSessions__Enabled"] = "true",
+        ["LocalSessions__AllowWithoutJoinCode"] = "true",
     };
 }
 

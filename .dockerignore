@@ -23,5 +23,6 @@
 **/*.db
 **/*.db-shm
 **/*.db-wal
+**/join-code
 **/logs
 **/.DS_Store

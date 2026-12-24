@@ -125,6 +125,7 @@ coverage/
 *.sqlite3
 *.db3
 cantus.db*
+/src/Cantus.Server/join-code
 data/
 cantus-data/
 
