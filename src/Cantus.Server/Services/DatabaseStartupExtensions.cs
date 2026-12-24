@@ -8,9 +8,12 @@ namespace Cantus.Server.Services;
 
 public static class DatabaseStartupExtensions
 {
+    // Off while the server can still sign in to Spotify. The change that removes Spotify (#187) turns it on.
+    private static readonly bool _removeSpotifyData = false;
+
     /// <summary>
     /// Creates the SQLite database's directory when it does not exist yet, then applies
-    /// pending migrations.
+    /// pending migrations and one-time data changes. Runs before anything reads the database.
     /// </summary>
     public static void MigrateCantusDatabase(this IServiceProvider services)
     {
@@ -23,6 +26,12 @@ public static class DatabaseStartupExtensions
         bool backupBeforeMigrating = config.GetValue("Database:BackupBeforeMigrations", true);
         ILogger migrationLogger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Cantus.Database");
         DatabaseMigrator.Migrate(dbContext, backupBeforeMigrating, migrationLogger);
+
+        if (_removeSpotifyData)
+        {
+            TimeProvider timeProvider = scope.ServiceProvider.GetRequiredService<TimeProvider>();
+            SpotifyDataRemoval.Run(dbConnStr, backupBeforeMigrating, timeProvider, migrationLogger);
+        }
     }
 
     private static void EnsureDatabaseDirectoryExists(string dbConnStr)

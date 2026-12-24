@@ -118,6 +118,7 @@ builder.Services.AddSignalR(options =>
 });
 
 builder.Services.AddHostedService<ActiveUsersPlaybackMonitor>();
+builder.Services.AddHostedService<SpotifyBackupCleanup>();
 
 // 9. CORS Policy
 // Cross-origin callers are opt-in. The bundled web client is served from this
